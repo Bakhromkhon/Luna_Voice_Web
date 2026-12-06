@@ -1,0 +1,2957 @@
+{
+  "version": "1.0.0",
+  "locale": "ru-RU",
+  "license": "CC0-1.0",
+  "license_note": "Original texts authored for LUNA Voice Studio; CC0-1.0. Adapted for the browser recording studio.",
+  "created": "2026-12-06",
+  "programs": [
+    {
+      "id": "quick",
+      "title": "Quick Voice",
+      "minutes_min": 1,
+      "minutes_max": 3,
+      "target_phrases": 12,
+      "description": "Короткая запись из двенадцати простых фраз: проверка микрофона и первое знакомство с голосом."
+    },
+    {
+      "id": "profile",
+      "title": "Voice Profile",
+      "minutes_min": 10,
+      "minutes_max": 15,
+      "target_phrases": 60,
+      "description": "Базовый профиль голоса: шестьдесят фраз разной длины для первичной настройки."
+    },
+    {
+      "id": "training",
+      "title": "Training Session",
+      "minutes_min": 30,
+      "minutes_max": 60,
+      "target_phrases": 150,
+      "description": "Тренировочная сессия: сто пятьдесят фраз с широким фонетическим покрытием."
+    },
+    {
+      "id": "advanced",
+      "title": "Advanced Dataset",
+      "minutes_min": 60,
+      "minutes_max": 240,
+      "target_phrases": 175,
+      "description": "Расширенный датасет: все фразы корпуса, включая сложные фонетические случаи."
+    }
+  ],
+  "phrases": [
+    {
+      "id": "ru-001",
+      "category": "natural_talk",
+      "text": "Сегодня я проснулся раньше обычного.",
+      "focus": [
+        "vowel_reduction",
+        "soft_consonants"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.9,
+      "programs": [
+        "quick",
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "связная бытовая речь, естественный темп"
+    },
+    {
+      "id": "ru-002",
+      "category": "daily_question",
+      "text": "Который сейчас час?",
+      "focus": [
+        "question_intonation",
+        "affricates"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.2,
+      "programs": [
+        "quick",
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "повседневный вопрос с вопросительной интонацией"
+    },
+    {
+      "id": "ru-003",
+      "category": "greeting",
+      "text": "Доброе утро, сегодня ясная погода.",
+      "focus": [
+        "vowel_reduction",
+        "soft_consonants"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.9,
+      "programs": [
+        "quick",
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "приветствие, вежливая интонация"
+    },
+    {
+      "id": "ru-004",
+      "category": "emotion",
+      "text": "Какой приятный сюрприз!",
+      "focus": [
+        "exclamation",
+        "clusters"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.2,
+      "programs": [
+        "quick",
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "эмоциональная окраска и выразительность"
+    },
+    {
+      "id": "ru-005",
+      "category": "short_answer",
+      "text": "Да, конечно.",
+      "focus": [
+        "vowel_reduction",
+        "hard_consonants"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.0,
+      "programs": [
+        "quick",
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "короткий ответ, чёткая артикуляция"
+    },
+    {
+      "id": "ru-006",
+      "category": "request",
+      "text": "Открой окно, пожалуйста.",
+      "focus": [
+        "clusters",
+        "vowel_reduction"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.2,
+      "programs": [
+        "quick",
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "просьба, мягкая вежливая интонация"
+    },
+    {
+      "id": "ru-007",
+      "category": "numbers",
+      "text": "На столе лежат три книги.",
+      "focus": [
+        "numbers_cardinal",
+        "hard_consonants"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.9,
+      "programs": [
+        "quick",
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "числительные, отчётливое произнесение"
+    },
+    {
+      "id": "ru-008",
+      "category": "time",
+      "text": "Встречаемся в семь вечера.",
+      "focus": [
+        "time_of_day",
+        "numbers_cardinal"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.5,
+      "programs": [
+        "quick",
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "время суток и числительные"
+    },
+    {
+      "id": "ru-009",
+      "category": "names",
+      "text": "Меня зовут Анна.",
+      "focus": [
+        "vowel_reduction",
+        "hard_consonants"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.2,
+      "programs": [
+        "quick",
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "имена собственные, ясные согласные"
+    },
+    {
+      "id": "ru-010",
+      "category": "assistant_commands",
+      "text": "Включи свет в комнате.",
+      "focus": [
+        "clusters",
+        "hard_consonants"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.5,
+      "programs": [
+        "quick",
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "команда ассистенту, деловая интонация"
+    },
+    {
+      "id": "ru-011",
+      "category": "greeting",
+      "text": "Здравствуйте, рад вас видеть.",
+      "focus": [
+        "clusters",
+        "vowel_reduction"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.5,
+      "programs": [
+        "quick",
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "приветствие, вежливая интонация"
+    },
+    {
+      "id": "ru-012",
+      "category": "short_answer",
+      "text": "Нет, спасибо, я уже поел.",
+      "focus": [
+        "final_devoicing",
+        "vowel_reduction"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.9,
+      "programs": [
+        "quick",
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "короткий ответ, чёткая артикуляция"
+    },
+    {
+      "id": "ru-013",
+      "category": "natural_talk",
+      "text": "На кухне пахнет свежим хлебом и кофе.",
+      "focus": [
+        "vowel_reduction",
+        "clusters"
+      ],
+      "difficulty": 1,
+      "est_seconds": 2.7,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "связная бытовая речь, естественный темп"
+    },
+    {
+      "id": "ru-014",
+      "category": "daily_question",
+      "text": "Ты уже завтракал сегодня?",
+      "focus": [
+        "question_intonation",
+        "clusters"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.5,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "повседневный вопрос с вопросительной интонацией"
+    },
+    {
+      "id": "ru-015",
+      "category": "greeting",
+      "text": "Добрый вечер, как прошёл ваш день?",
+      "focus": [
+        "question_intonation",
+        "yo_sound"
+      ],
+      "difficulty": 1,
+      "est_seconds": 2.3,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "приветствие, вежливая интонация"
+    },
+    {
+      "id": "ru-016",
+      "category": "emotion",
+      "text": "Я очень рад этой новости!",
+      "focus": [
+        "exclamation",
+        "vowel_reduction"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.9,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "эмоциональная окраска и выразительность"
+    },
+    {
+      "id": "ru-017",
+      "category": "long_sentence",
+      "text": "Когда я вышел из дома, начинался мелкий дождь, поэтому пришлось вернуться за курткой.",
+      "focus": [
+        "long_form",
+        "final_devoicing"
+      ],
+      "difficulty": 2,
+      "est_seconds": 5.0,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "длинная фраза, дыхание и паузы"
+    },
+    {
+      "id": "ru-018",
+      "category": "short_answer",
+      "text": "Хорошо, сделаю это сегодня.",
+      "focus": [
+        "sibilants",
+        "vowel_reduction"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.5,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "короткий ответ, чёткая артикуляция"
+    },
+    {
+      "id": "ru-019",
+      "category": "request",
+      "text": "Передай мне, пожалуйста, соль.",
+      "focus": [
+        "soft_consonants",
+        "vowel_reduction"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.5,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "просьба, мягкая вежливая интонация"
+    },
+    {
+      "id": "ru-020",
+      "category": "numbers",
+      "text": "В корзине было двадцать пять яблок.",
+      "focus": [
+        "numbers_cardinal",
+        "soft_consonants"
+      ],
+      "difficulty": 1,
+      "est_seconds": 2.3,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "числительные, отчётливое произнесение"
+    },
+    {
+      "id": "ru-021",
+      "category": "dates",
+      "text": "Сегодня пятое декабря, а завтра уже шестое.",
+      "focus": [
+        "dates",
+        "numbers_ordinal"
+      ],
+      "difficulty": 1,
+      "est_seconds": 2.7,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "даты и порядковые числительные"
+    },
+    {
+      "id": "ru-022",
+      "category": "time",
+      "text": "Я вернусь домой примерно в половине шестого.",
+      "focus": [
+        "time_of_day",
+        "numbers_ordinal"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "время суток и числительные"
+    },
+    {
+      "id": "ru-023",
+      "category": "money",
+      "text": "Эта книга стоит четыреста рублей.",
+      "focus": [
+        "currency",
+        "numbers_cardinal"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.9,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "денежные суммы и валюта"
+    },
+    {
+      "id": "ru-024",
+      "category": "names",
+      "text": "Моего брата зовут Дмитрий, а сестру — Ольга.",
+      "focus": [
+        "soft_consonants",
+        "clusters"
+      ],
+      "difficulty": 1,
+      "est_seconds": 2.7,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "имена собственные, ясные согласные"
+    },
+    {
+      "id": "ru-025",
+      "category": "places",
+      "text": "Мы живём недалеко от центрального парка.",
+      "focus": [
+        "yo_sound",
+        "affricates"
+      ],
+      "difficulty": 1,
+      "est_seconds": 2.3,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "топонимы и городские ориентиры"
+    },
+    {
+      "id": "ru-026",
+      "category": "hard_consonants",
+      "text": "Взгляд у него был спокойный и внимательный.",
+      "focus": [
+        "hard_consonants",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "твёрдые согласные и кластеры"
+    },
+    {
+      "id": "ru-027",
+      "category": "soft_consonants",
+      "text": "Лёгкий ветер шевелил листья на берёзе.",
+      "focus": [
+        "soft_consonants",
+        "yo_sound"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "мягкие согласные и звук ё"
+    },
+    {
+      "id": "ru-028",
+      "category": "abbreviations",
+      "text": "Документы можно подать в МФЦ.",
+      "focus": [
+        "abbreviation_letter_by_letter",
+        "clusters"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.9,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "аббревиатуры по буквам и словом"
+    },
+    {
+      "id": "ru-029",
+      "category": "foreign_names",
+      "text": "В гости приехали Мария и её муж Джон.",
+      "focus": [
+        "soft_consonants",
+        "clusters"
+      ],
+      "difficulty": 1,
+      "est_seconds": 3.1,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "иностранные имена, фонетическая адаптация"
+    },
+    {
+      "id": "ru-030",
+      "category": "mixed_ru_en",
+      "text": "Я сохранил файл в формате PDF.",
+      "focus": [
+        "english_loanword",
+        "code_switching"
+      ],
+      "difficulty": 1,
+      "est_seconds": 2.3,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "переключение кодов и англицизмы"
+    },
+    {
+      "id": "ru-031",
+      "category": "assistant_commands",
+      "text": "Поставь будильник на семь утра.",
+      "focus": [
+        "numbers_cardinal",
+        "soft_consonants"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.9,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "команда ассистенту, деловая интонация"
+    },
+    {
+      "id": "ru-032",
+      "category": "smart_home",
+      "text": "Включи лампу в гостиной на пятьдесят процентов яркости.",
+      "focus": [
+        "numbers_cardinal",
+        "soft_consonants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "команды умному дому"
+    },
+    {
+      "id": "ru-033",
+      "category": "tv_control",
+      "text": "Переключи на новостной канал.",
+      "focus": [
+        "soft_consonants",
+        "clusters"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.5,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "управление телевизором"
+    },
+    {
+      "id": "ru-034",
+      "category": "filler_pauses",
+      "text": "Ну, это... я не совсем уверен.",
+      "focus": [
+        "pause_structure",
+        "vowel_reduction"
+      ],
+      "difficulty": 1,
+      "est_seconds": 2.3,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "паузы хезитации, разговорный ритм"
+    },
+    {
+      "id": "ru-035",
+      "category": "corrected_speech",
+      "text": "Нет, не в среду, а в четверг.",
+      "focus": [
+        "pause_structure",
+        "affricates"
+      ],
+      "difficulty": 1,
+      "est_seconds": 2.7,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "самокоррекция и уточнение"
+    },
+    {
+      "id": "ru-036",
+      "category": "minimal_pairs",
+      "text": "Быт налажен, а бить посуду вовсе не обязательно.",
+      "focus": [
+        "minimal_pair",
+        "hard_consonants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "минимальные пары, различение звуков"
+    },
+    {
+      "id": "ru-037",
+      "category": "tongue_twisters",
+      "text": "Шустрый шмель шуршал над шиповником.",
+      "focus": [
+        "sibilants",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 1.9,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "скороговорка, дикция и темп"
+    },
+    {
+      "id": "ru-038",
+      "category": "natural_talk",
+      "text": "После обеда мы решили немного прогуляться.",
+      "focus": [
+        "vowel_reduction",
+        "soft_consonants"
+      ],
+      "difficulty": 1,
+      "est_seconds": 2.3,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "связная бытовая речь, естественный темп"
+    },
+    {
+      "id": "ru-039",
+      "category": "daily_question",
+      "text": "Где лежат ключи от машины?",
+      "focus": [
+        "question_intonation",
+        "sibilants"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.9,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "повседневный вопрос с вопросительной интонацией"
+    },
+    {
+      "id": "ru-040",
+      "category": "greeting",
+      "text": "Привет, давно не виделись!",
+      "focus": [
+        "exclamation",
+        "soft_consonants"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.5,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "приветствие, вежливая интонация"
+    },
+    {
+      "id": "ru-041",
+      "category": "emotion",
+      "text": "Мне немного тревожно перед выступлением.",
+      "focus": [
+        "soft_consonants",
+        "vowel_reduction"
+      ],
+      "difficulty": 2,
+      "est_seconds": 1.9,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "эмоциональная окраска и выразительность"
+    },
+    {
+      "id": "ru-042",
+      "category": "long_sentence",
+      "text": "В магазине я взял хлеб, молоко, яблоки и немного сыра, а потом вспомнил, что дома закончился сахар.",
+      "focus": [
+        "listing",
+        "long_form"
+      ],
+      "difficulty": 2,
+      "est_seconds": 6.5,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "длинная фраза, дыхание и паузы"
+    },
+    {
+      "id": "ru-043",
+      "category": "short_answer",
+      "text": "Наверное, да, но я не уверен.",
+      "focus": [
+        "vowel_reduction",
+        "pause_structure"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "короткий ответ, чёткая артикуляция"
+    },
+    {
+      "id": "ru-044",
+      "category": "request",
+      "text": "Позвони мне, когда освободишься.",
+      "focus": [
+        "sibilants",
+        "soft_consonants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 1.5,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "просьба, мягкая вежливая интонация"
+    },
+    {
+      "id": "ru-045",
+      "category": "numbers",
+      "text": "Мы купили четыре билета на субботний поезд.",
+      "focus": [
+        "numbers_cardinal",
+        "affricates"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "числительные, отчётливое произнесение"
+    },
+    {
+      "id": "ru-046",
+      "category": "dates",
+      "text": "Мой отпуск начинается двенадцатого августа.",
+      "focus": [
+        "dates",
+        "numbers_ordinal"
+      ],
+      "difficulty": 2,
+      "est_seconds": 1.9,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "даты и порядковые числительные"
+    },
+    {
+      "id": "ru-047",
+      "category": "time",
+      "text": "Фильм начинается через двадцать минут.",
+      "focus": [
+        "time_of_day",
+        "numbers_cardinal"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.9,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "время суток и числительные"
+    },
+    {
+      "id": "ru-048",
+      "category": "names",
+      "text": "Познакомьтесь, это наш новый коллега Артём.",
+      "focus": [
+        "yo_sound",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "имена собственные, ясные согласные"
+    },
+    {
+      "id": "ru-049",
+      "category": "soft_consonants",
+      "text": "Мы сели на скамейку в тени старого клёна.",
+      "focus": [
+        "soft_consonants",
+        "yo_sound"
+      ],
+      "difficulty": 1,
+      "est_seconds": 3.1,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "мягкие согласные и звук ё"
+    },
+    {
+      "id": "ru-050",
+      "category": "assistant_commands",
+      "text": "Напомни мне позвонить маме в шесть.",
+      "focus": [
+        "soft_consonants",
+        "clusters"
+      ],
+      "difficulty": 1,
+      "est_seconds": 2.3,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "команда ассистенту, деловая интонация"
+    },
+    {
+      "id": "ru-051",
+      "category": "smart_home",
+      "text": "Закрой шторы и опусти температуру на два градуса.",
+      "focus": [
+        "sibilants",
+        "numbers_cardinal"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "команды умному дому"
+    },
+    {
+      "id": "ru-052",
+      "category": "minimal_pairs",
+      "text": "Он мыл посуду и был очень мил с гостями.",
+      "focus": [
+        "minimal_pair",
+        "soft_consonants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.5,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "минимальные пары, различение звуков"
+    },
+    {
+      "id": "ru-053",
+      "category": "natural_talk",
+      "text": "Я забыл зонт дома, а на улице моросит.",
+      "focus": [
+        "clusters",
+        "vowel_reduction"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "связная бытовая речь, естественный темп"
+    },
+    {
+      "id": "ru-054",
+      "category": "daily_question",
+      "text": "Сколько времени займёт дорога до вокзала?",
+      "focus": [
+        "question_intonation",
+        "yo_sound"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "повседневный вопрос с вопросительной интонацией"
+    },
+    {
+      "id": "ru-055",
+      "category": "request",
+      "text": "Пожалуйста, говори немного медленнее.",
+      "focus": [
+        "vowel_reduction",
+        "soft_consonants"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.5,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "просьба, мягкая вежливая интонация"
+    },
+    {
+      "id": "ru-056",
+      "category": "dates",
+      "text": "Встречу перенесли на двадцать третье марта.",
+      "focus": [
+        "dates",
+        "numbers_ordinal"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "даты и порядковые числительные"
+    },
+    {
+      "id": "ru-057",
+      "category": "assistant_commands",
+      "text": "Какая сегодня погода?",
+      "focus": [
+        "question_intonation",
+        "vowel_reduction"
+      ],
+      "difficulty": 1,
+      "est_seconds": 1.2,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "команда ассистенту, деловая интонация"
+    },
+    {
+      "id": "ru-058",
+      "category": "natural_talk",
+      "text": "Вечером хочется просто посидеть с книгой.",
+      "focus": [
+        "soft_consonants",
+        "vowel_reduction"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "связная бытовая речь, естественный темп"
+    },
+    {
+      "id": "ru-059",
+      "category": "daily_question",
+      "text": "Ты не знаешь, во сколько закрывается аптека?",
+      "focus": [
+        "question_intonation",
+        "sibilants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "повседневный вопрос с вопросительной интонацией"
+    },
+    {
+      "id": "ru-060",
+      "category": "daily_question",
+      "text": "Можно я возьму твою ручку на минуту?",
+      "focus": [
+        "question_intonation",
+        "soft_consonants"
+      ],
+      "difficulty": 1,
+      "est_seconds": 2.7,
+      "programs": [
+        "profile",
+        "training",
+        "advanced"
+      ],
+      "note": "повседневный вопрос с вопросительной интонацией"
+    },
+    {
+      "id": "ru-061",
+      "category": "natural_talk",
+      "text": "Вчера я долго искал ключи, а они лежали в кармане куртки.",
+      "focus": [
+        "clusters",
+        "vowel_reduction"
+      ],
+      "difficulty": 2,
+      "est_seconds": 4.2,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "связная бытовая речь, естественный темп"
+    },
+    {
+      "id": "ru-062",
+      "category": "daily_question",
+      "text": "Ты помнишь, куда мы положили летние вещи?",
+      "focus": [
+        "question_intonation",
+        "sibilants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "повседневный вопрос с вопросительной интонацией"
+    },
+    {
+      "id": "ru-063",
+      "category": "greeting",
+      "text": "Добро пожаловать, проходите, пожалуйста, в гостиную.",
+      "focus": [
+        "vowel_reduction",
+        "soft_consonants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "приветствие, вежливая интонация"
+    },
+    {
+      "id": "ru-064",
+      "category": "emotion",
+      "text": "Честно говоря, я не ожидал такого поворота.",
+      "focus": [
+        "pause_structure",
+        "vowel_reduction"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "эмоциональная окраска и выразительность"
+    },
+    {
+      "id": "ru-065",
+      "category": "long_sentence",
+      "text": "Если завтра будет хорошая погода, мы поедем за город, погуляем по лесу и вернёмся домой к ужину.",
+      "focus": [
+        "long_form",
+        "pause_structure"
+      ],
+      "difficulty": 3,
+      "est_seconds": 6.5,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "длинная фраза, дыхание и паузы"
+    },
+    {
+      "id": "ru-066",
+      "category": "short_answer",
+      "text": "Совсем немного, минут через десять.",
+      "focus": [
+        "soft_consonants",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 1.9,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "короткий ответ, чёткая артикуляция"
+    },
+    {
+      "id": "ru-067",
+      "category": "request",
+      "text": "Не мог бы ты помочь мне донести сумки до лифта?",
+      "focus": [
+        "question_intonation",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.8,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "просьба, мягкая вежливая интонация"
+    },
+    {
+      "id": "ru-068",
+      "category": "numbers",
+      "text": "В зале собралось около ста сорока гостей.",
+      "focus": [
+        "numbers_cardinal",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "числительные, отчётливое произнесение"
+    },
+    {
+      "id": "ru-069",
+      "category": "dates",
+      "text": "Первого сентября дети снова пойдут в школу.",
+      "focus": [
+        "dates",
+        "numbers_ordinal"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "даты и порядковые числительные"
+    },
+    {
+      "id": "ru-070",
+      "category": "time",
+      "text": "Перезвони мне завтра после обеда, около двух часов.",
+      "focus": [
+        "time_of_day",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "время суток и числительные"
+    },
+    {
+      "id": "ru-071",
+      "category": "money",
+      "text": "Обед в кафе обошёлся нам в тысячу двести рублей.",
+      "focus": [
+        "currency",
+        "numbers_cardinal"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.5,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "денежные суммы и валюта"
+    },
+    {
+      "id": "ru-072",
+      "category": "names",
+      "text": "В бригаде работают Сергей, Павел и молодой инженер Карина.",
+      "focus": [
+        "listing",
+        "soft_consonants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.5,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "имена собственные, ясные согласные"
+    },
+    {
+      "id": "ru-073",
+      "category": "places",
+      "text": "За углом находятся небольшая булочная и почтовое отделение.",
+      "focus": [
+        "sibilants",
+        "affricates"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "топонимы и городские ориентиры"
+    },
+    {
+      "id": "ru-074",
+      "category": "hard_consonants",
+      "text": "Всплеск эмоций быстро сменился тихой радостью.",
+      "focus": [
+        "clusters",
+        "soft_consonants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "твёрдые согласные и кластеры"
+    },
+    {
+      "id": "ru-075",
+      "category": "soft_consonants",
+      "text": "Тёплый чай с мёдом согрел меня после прогулки.",
+      "focus": [
+        "soft_consonants",
+        "yo_sound"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "мягкие согласные и звук ё"
+    },
+    {
+      "id": "ru-076",
+      "category": "stress",
+      "text": "Научиться новому делу можно в любом возрасте, если есть интерес.",
+      "focus": [
+        "stress_shift",
+        "vowel_reduction"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.8,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "ударение, ритм и омографы"
+    },
+    {
+      "id": "ru-077",
+      "category": "abbreviations",
+      "text": "Счёт за ЖКХ пришёл в электронном виде.",
+      "focus": [
+        "abbreviation_letter_by_letter",
+        "sibilants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "аббревиатуры по буквам и словом"
+    },
+    {
+      "id": "ru-078",
+      "category": "foreign_names",
+      "text": "Пьер привёз из Парижа небольшие сувениры для коллег.",
+      "focus": [
+        "soft_consonants",
+        "yo_sound"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "иностранные имена, фонетическая адаптация"
+    },
+    {
+      "id": "ru-079",
+      "category": "mixed_ru_en",
+      "text": "Нужно обновить драйвер и перезагрузить ноутбук.",
+      "focus": [
+        "english_loanword",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "переключение кодов и англицизмы"
+    },
+    {
+      "id": "ru-080",
+      "category": "assistant_commands",
+      "text": "Открой календарь и покажи встречи на завтра.",
+      "focus": [
+        "clusters",
+        "sibilants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "команда ассистенту, деловая интонация"
+    },
+    {
+      "id": "ru-081",
+      "category": "smart_home",
+      "text": "Проверь, выключен ли утюг в спальне.",
+      "focus": [
+        "soft_consonants",
+        "sibilants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "команды умному дому"
+    },
+    {
+      "id": "ru-082",
+      "category": "tv_control",
+      "text": "Сделай звук тише на два деления.",
+      "focus": [
+        "sibilants",
+        "numbers_cardinal"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "управление телевизором"
+    },
+    {
+      "id": "ru-083",
+      "category": "filler_pauses",
+      "text": "Как бы это сказать... наверное, всё прошло хорошо.",
+      "focus": [
+        "pause_structure",
+        "sibilants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "паузы хезитации, разговорный ритм"
+    },
+    {
+      "id": "ru-084",
+      "category": "corrected_speech",
+      "text": "Мы пошли не в кино, а в театр, хотя планы были другие.",
+      "focus": [
+        "pause_structure",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 4.6,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "самокоррекция и уточнение"
+    },
+    {
+      "id": "ru-085",
+      "category": "minimal_pairs",
+      "text": "Лук лежал на столе, а люк в подвале был закрыт.",
+      "focus": [
+        "minimal_pair",
+        "hard_consonants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.8,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "минимальные пары, различение звуков"
+    },
+    {
+      "id": "ru-086",
+      "category": "tongue_twisters",
+      "text": "Чайка чистила чешую, чинно чирикал чиж.",
+      "focus": [
+        "sibilants",
+        "affricates"
+      ],
+      "difficulty": 3,
+      "est_seconds": 2.3,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "скороговорка, дикция и темп"
+    },
+    {
+      "id": "ru-087",
+      "category": "natural_talk",
+      "text": "На остановке собралась небольшая очередь, и автобус пришёл почти сразу.",
+      "focus": [
+        "vowel_reduction",
+        "sibilants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.8,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "связная бытовая речь, естественный темп"
+    },
+    {
+      "id": "ru-088",
+      "category": "daily_question",
+      "text": "Как лучше добраться до центра в такую погоду?",
+      "focus": [
+        "question_intonation",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "повседневный вопрос с вопросительной интонацией"
+    },
+    {
+      "id": "ru-089",
+      "category": "greeting",
+      "text": "Рад познакомиться, меня зовут Илья Петрович.",
+      "focus": [
+        "soft_consonants",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "приветствие, вежливая интонация"
+    },
+    {
+      "id": "ru-090",
+      "category": "emotion",
+      "text": "Эта бесконечная суета выматывает меня к вечеру!",
+      "focus": [
+        "exclamation",
+        "vowel_reduction"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "эмоциональная окраска и выразительность"
+    },
+    {
+      "id": "ru-091",
+      "category": "long_sentence",
+      "text": "Она открыла окно, впустила прохладный воздух и долго стояла у подоконника, глядя на пустую улицу.",
+      "focus": [
+        "long_form",
+        "clusters"
+      ],
+      "difficulty": 3,
+      "est_seconds": 5.8,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "длинная фраза, дыхание и паузы"
+    },
+    {
+      "id": "ru-092",
+      "category": "short_answer",
+      "text": "Пожалуй, лучше подождать до утра.",
+      "focus": [
+        "pause_structure",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 1.9,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "короткий ответ, чёткая артикуляция"
+    },
+    {
+      "id": "ru-093",
+      "category": "request",
+      "text": "Будь добр, напомни мне о встрече завтра утром.",
+      "focus": [
+        "clusters",
+        "soft_consonants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "просьба, мягкая вежливая интонация"
+    },
+    {
+      "id": "ru-094",
+      "category": "numbers",
+      "text": "Первый этаж занимает библиотека, а на третьем находится кабинет директора.",
+      "focus": [
+        "numbers_ordinal",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.8,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "числительные, отчётливое произнесение"
+    },
+    {
+      "id": "ru-095",
+      "category": "dates",
+      "text": "Этот договор действует до тридцать первого декабря следующего года.",
+      "focus": [
+        "dates",
+        "numbers_ordinal"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.5,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "даты и порядковые числительные"
+    },
+    {
+      "id": "ru-096",
+      "category": "time",
+      "text": "Магазин открывается в восемь утра и закрывается в девять вечера.",
+      "focus": [
+        "time_of_day",
+        "listing"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.8,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "время суток и числительные"
+    },
+    {
+      "id": "ru-097",
+      "category": "money",
+      "text": "Билеты на поезд подорожали примерно на десять процентов.",
+      "focus": [
+        "numbers_cardinal",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "денежные суммы и валюта"
+    },
+    {
+      "id": "ru-098",
+      "category": "names",
+      "text": "Заказчик попросил связаться с Мариной из отдела поставок.",
+      "focus": [
+        "sibilants",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "имена собственные, ясные согласные"
+    },
+    {
+      "id": "ru-099",
+      "category": "places",
+      "text": "Мы вышли на площадь у вокзала и пошли по направлению к реке.",
+      "focus": [
+        "sibilants",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 4.6,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "топонимы и городские ориентиры"
+    },
+    {
+      "id": "ru-100",
+      "category": "hard_consonants",
+      "text": "На улице подмораживало, и снег поскрипывал под ботинками.",
+      "focus": [
+        "final_devoicing",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "твёрдые согласные и кластеры"
+    },
+    {
+      "id": "ru-101",
+      "category": "soft_consonants",
+      "text": "Маленький щенок спал на подстилке у двери.",
+      "focus": [
+        "soft_consonants",
+        "sibilants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "мягкие согласные и звук ё"
+    },
+    {
+      "id": "ru-102",
+      "category": "stress",
+      "text": "Он сказал, что старый замок стоит на холме.",
+      "focus": [
+        "homograph_stress",
+        "hard_consonants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "ударение, ритм и омографы"
+    },
+    {
+      "id": "ru-103",
+      "category": "abbreviations",
+      "text": "Наш вуз открыл новую лабораторию.",
+      "focus": [
+        "abbreviation_acronym",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 1.9,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "аббревиатуры по буквам и словом"
+    },
+    {
+      "id": "ru-104",
+      "category": "foreign_names",
+      "text": "Ханс и Ли решили вместе подготовить презентацию.",
+      "focus": [
+        "clusters",
+        "sibilants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "иностранные имена, фонетическая адаптация"
+    },
+    {
+      "id": "ru-105",
+      "category": "mixed_ru_en",
+      "text": "Отправь мне ссылку в мессенджере, пожалуйста.",
+      "focus": [
+        "english_loanword",
+        "soft_consonants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "переключение кодов и англицизмы"
+    },
+    {
+      "id": "ru-106",
+      "category": "assistant_commands",
+      "text": "Найди ближайшую аптеку и проложи маршрут.",
+      "focus": [
+        "sibilants",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "команда ассистенту, деловая интонация"
+    },
+    {
+      "id": "ru-107",
+      "category": "smart_home",
+      "text": "Поставь чайник и напомни, когда вода закипит.",
+      "focus": [
+        "affricates",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "команды умному дому"
+    },
+    {
+      "id": "ru-108",
+      "category": "tv_control",
+      "text": "Поставь фильм на паузу, я скоро вернусь.",
+      "focus": [
+        "soft_consonants",
+        "pause_structure"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "управление телевизором"
+    },
+    {
+      "id": "ru-109",
+      "category": "filler_pauses",
+      "text": "Мы, в общем, уже почти закончили, дай мне пару минут.",
+      "focus": [
+        "pause_structure",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.8,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "паузы хезитации, разговорный ритм"
+    },
+    {
+      "id": "ru-110",
+      "category": "corrected_speech",
+      "text": "Я хотел сказать пять, извини, семь минут.",
+      "focus": [
+        "numbers_cardinal",
+        "pause_structure"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "самокоррекция и уточнение"
+    },
+    {
+      "id": "ru-111",
+      "category": "minimal_pairs",
+      "text": "Я рад, что наш ряд на концерте оказался у самого выхода.",
+      "focus": [
+        "minimal_pair",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 4.2,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "минимальные пары, различение звуков"
+    },
+    {
+      "id": "ru-112",
+      "category": "tongue_twisters",
+      "text": "Щенок щипал щавель у щербатой стены.",
+      "focus": [
+        "sibilants",
+        "soft_consonants"
+      ],
+      "difficulty": 3,
+      "est_seconds": 2.3,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "скороговорка, дикция и темп"
+    },
+    {
+      "id": "ru-113",
+      "category": "natural_talk",
+      "text": "Когда за окном темнеет, в комнате становится уютнее от тёплого света лампы.",
+      "focus": [
+        "soft_consonants",
+        "yo_sound"
+      ],
+      "difficulty": 2,
+      "est_seconds": 4.6,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "связная бытовая речь, естественный темп"
+    },
+    {
+      "id": "ru-114",
+      "category": "daily_question",
+      "text": "Почему в комнате так прохладно, хотя окно закрыто?",
+      "focus": [
+        "question_intonation",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "повседневный вопрос с вопросительной интонацией"
+    },
+    {
+      "id": "ru-115",
+      "category": "emotion",
+      "text": "Мне стало спокойнее, когда я услышал твой голос.",
+      "focus": [
+        "vowel_reduction",
+        "soft_consonants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "эмоциональная окраска и выразительность"
+    },
+    {
+      "id": "ru-116",
+      "category": "long_sentence",
+      "text": "На собрании обсудили расписание, распределили задачи и договорились встретиться снова через неделю.",
+      "focus": [
+        "listing",
+        "long_form"
+      ],
+      "difficulty": 2,
+      "est_seconds": 4.6,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "длинная фраза, дыхание и паузы"
+    },
+    {
+      "id": "ru-117",
+      "category": "numbers",
+      "text": "Из тысячи участников до финала дошли только сорок два человека.",
+      "focus": [
+        "numbers_cardinal",
+        "sibilants"
+      ],
+      "difficulty": 3,
+      "est_seconds": 3.8,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "числительные, отчётливое произнесение"
+    },
+    {
+      "id": "ru-118",
+      "category": "money",
+      "text": "Я отложил часть зарплаты на ремонт и крупные покупки.",
+      "focus": [
+        "currency",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.5,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "денежные суммы и валюта"
+    },
+    {
+      "id": "ru-119",
+      "category": "places",
+      "text": "В этом районе есть школа, поликлиника и пара магазинов.",
+      "focus": [
+        "listing",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.5,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "топонимы и городские ориентиры"
+    },
+    {
+      "id": "ru-120",
+      "category": "hard_consonants",
+      "text": "Дождь стучал по стеклу, и город постепенно затихал.",
+      "focus": [
+        "sibilants",
+        "final_devoicing"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "твёрдые согласные и кластеры"
+    },
+    {
+      "id": "ru-121",
+      "category": "soft_consonants",
+      "text": "Зимой лес становится тихим и по-своему красивым.",
+      "focus": [
+        "soft_consonants",
+        "vowel_reduction"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "мягкие согласные и звук ё"
+    },
+    {
+      "id": "ru-122",
+      "category": "stress",
+      "text": "Дорога ведёт к старинному замку у реки.",
+      "focus": [
+        "homograph_stress",
+        "soft_consonants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "ударение, ритм и омографы"
+    },
+    {
+      "id": "ru-123",
+      "category": "abbreviations",
+      "text": "Сотрудники ИТ-отдела подготовили инструкцию.",
+      "focus": [
+        "abbreviation_acronym",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 1.5,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "аббревиатуры по буквам и словом"
+    },
+    {
+      "id": "ru-124",
+      "category": "foreign_names",
+      "text": "На конференции выступила профессор Эмили Картер.",
+      "focus": [
+        "e_sound",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "иностранные имена, фонетическая адаптация"
+    },
+    {
+      "id": "ru-125",
+      "category": "mixed_ru_en",
+      "text": "Мы посмотрели короткий вебинар о новых инструментах.",
+      "focus": [
+        "english_loanword",
+        "vowel_reduction"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "переключение кодов и англицизмы"
+    },
+    {
+      "id": "ru-126",
+      "category": "assistant_commands",
+      "text": "Выключи уведомления до конца рабочего дня.",
+      "focus": [
+        "soft_consonants",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "команда ассистенту, деловая интонация"
+    },
+    {
+      "id": "ru-127",
+      "category": "smart_home",
+      "text": "Включи режим проветривания на пятнадцать минут.",
+      "focus": [
+        "soft_consonants",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "команды умному дому"
+    },
+    {
+      "id": "ru-128",
+      "category": "tv_control",
+      "text": "Включи субтитры и перемотай на десять минут назад.",
+      "focus": [
+        "clusters",
+        "numbers_cardinal"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.1,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "управление телевизором"
+    },
+    {
+      "id": "ru-129",
+      "category": "filler_pauses",
+      "text": "Значит, так: сначала проверим список, потом позвоним.",
+      "focus": [
+        "pause_structure",
+        "listing"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "паузы хезитации, разговорный ритм"
+    },
+    {
+      "id": "ru-130",
+      "category": "corrected_speech",
+      "text": "Это был не Иван, а его брат, кажется, Михаил.",
+      "focus": [
+        "sibilants",
+        "soft_consonants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.5,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "самокоррекция и уточнение"
+    },
+    {
+      "id": "ru-131",
+      "category": "minimal_pairs",
+      "text": "Он ел кашу, а ель за окном качалась от ветра.",
+      "focus": [
+        "minimal_pair",
+        "soft_consonants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.8,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "минимальные пары, различение звуков"
+    },
+    {
+      "id": "ru-132",
+      "category": "tongue_twisters",
+      "text": "Жук жужжал, жёлудь ждал дождя.",
+      "focus": [
+        "sibilants",
+        "final_devoicing"
+      ],
+      "difficulty": 2,
+      "est_seconds": 1.9,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "скороговорка, дикция и темп"
+    },
+    {
+      "id": "ru-133",
+      "category": "natural_talk",
+      "text": "Мы с соседом договорились по очереди поливать цветы на балконе.",
+      "focus": [
+        "vowel_reduction",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.8,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "связная бытовая речь, естественный темп"
+    },
+    {
+      "id": "ru-134",
+      "category": "emotion",
+      "text": "Это было настолько неожиданно, что я даже растерялся.",
+      "focus": [
+        "sibilants",
+        "exclamation"
+      ],
+      "difficulty": 3,
+      "est_seconds": 3.1,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "эмоциональная окраска и выразительность"
+    },
+    {
+      "id": "ru-135",
+      "category": "long_sentence",
+      "text": "Пока чайник закипал, я нарезал хлеб, достал масло и поставил на стол две чашки, хотя гость ещё не пришёл.",
+      "focus": [
+        "listing",
+        "pause_structure"
+      ],
+      "difficulty": 3,
+      "est_seconds": 7.3,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "длинная фраза, дыхание и паузы"
+    },
+    {
+      "id": "ru-136",
+      "category": "hard_consonants",
+      "text": "Съешь ещё кусочек пирога с черникой.",
+      "focus": [
+        "sibilants",
+        "affricates"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "твёрдые согласные и кластеры"
+    },
+    {
+      "id": "ru-137",
+      "category": "stress",
+      "text": "Завтра мы обязательно всё обсудим спокойно.",
+      "focus": [
+        "stress_shift",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.3,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "ударение, ритм и омографы"
+    },
+    {
+      "id": "ru-138",
+      "category": "mixed_ru_en",
+      "text": "В презентации не хватает слайда с итогами.",
+      "focus": [
+        "english_loanword",
+        "clusters"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "переключение кодов и англицизмы"
+    },
+    {
+      "id": "ru-139",
+      "category": "assistant_commands",
+      "text": "Запиши в заметки: купить хлеб и молоко.",
+      "focus": [
+        "listing",
+        "pause_structure"
+      ],
+      "difficulty": 2,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "команда ассистенту, деловая интонация"
+    },
+    {
+      "id": "ru-140",
+      "category": "minimal_pairs",
+      "text": "Дворник мёл дорожку, приговаривая: мол, успеем до дождя.",
+      "focus": [
+        "minimal_pair",
+        "yo_sound"
+      ],
+      "difficulty": 3,
+      "est_seconds": 3.1,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "минимальные пары, различение звуков"
+    },
+    {
+      "id": "ru-141",
+      "category": "tongue_twisters",
+      "text": "Цапля цокала клювом по цементному полу.",
+      "focus": [
+        "affricates",
+        "clusters"
+      ],
+      "difficulty": 3,
+      "est_seconds": 2.3,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "скороговорка, дикция и темп"
+    },
+    {
+      "id": "ru-142",
+      "category": "natural_talk",
+      "text": "Утром я выпил чай, собрал сумку и вышел из дома за десять минут до автобуса.",
+      "focus": [
+        "listing",
+        "vowel_reduction"
+      ],
+      "difficulty": 2,
+      "est_seconds": 5.8,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "связная бытовая речь, естественный темп"
+    },
+    {
+      "id": "ru-143",
+      "category": "long_sentence",
+      "text": "К вечеру ветер стих, облака разошлись, и над крышами показалась тонкая полоса заката.",
+      "focus": [
+        "long_form",
+        "sibilants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 5.0,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "длинная фраза, дыхание и паузы"
+    },
+    {
+      "id": "ru-144",
+      "category": "stress",
+      "text": "Красивее всего этот сад выглядит ранней осенью.",
+      "focus": [
+        "stress_shift",
+        "soft_consonants"
+      ],
+      "difficulty": 3,
+      "est_seconds": 2.7,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "ударение, ритм и омографы"
+    },
+    {
+      "id": "ru-145",
+      "category": "minimal_pairs",
+      "text": "Луг за рекой был зелёным, а лук мы купили на рынке.",
+      "focus": [
+        "minimal_pair",
+        "hard_consonants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 4.2,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "минимальные пары, различение звуков"
+    },
+    {
+      "id": "ru-146",
+      "category": "natural_talk",
+      "text": "В парке кто-то кормил уток, дети катались с горки, а пожилой мужчина читал газету на скамейке.",
+      "focus": [
+        "listing",
+        "hard_consonants"
+      ],
+      "difficulty": 3,
+      "est_seconds": 6.2,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "связная бытовая речь, естественный темп"
+    },
+    {
+      "id": "ru-147",
+      "category": "minimal_pairs",
+      "text": "Мышка юркнула в норку, а мишка спал в берлоге.",
+      "focus": [
+        "minimal_pair",
+        "sibilants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.5,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "минимальные пары, различение звуков"
+    },
+    {
+      "id": "ru-148",
+      "category": "natural_talk",
+      "text": "Если не спешить, дорога до работы занимает около получаса и почти не утомляет.",
+      "focus": [
+        "vowel_reduction",
+        "soft_consonants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 5.0,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "связная бытовая речь, естественный темп"
+    },
+    {
+      "id": "ru-149",
+      "category": "natural_talk",
+      "text": "Я люблю воскресные утра, когда улицы ещё пустые и можно неспешно позавтракать.",
+      "focus": [
+        "yo_sound",
+        "soft_consonants"
+      ],
+      "difficulty": 2,
+      "est_seconds": 4.6,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "связная бытовая речь, естественный темп"
+    },
+    {
+      "id": "ru-150",
+      "category": "natural_talk",
+      "text": "Иногда полезно выключить телефон, открыть окно и просто послушать, как шумит дождь по жестяному карнизу.",
+      "focus": [
+        "sibilants",
+        "final_devoicing"
+      ],
+      "difficulty": 3,
+      "est_seconds": 5.8,
+      "programs": [
+        "training",
+        "advanced"
+      ],
+      "note": "связная бытовая речь, естественный темп"
+    },
+    {
+      "id": "ru-151",
+      "category": "natural_talk",
+      "text": "В пятницу после работы мы зашли в маленькое кафе, взяли по чашке чая и проговорили почти два часа о планах на лето.",
+      "focus": [
+        "long_form",
+        "listing"
+      ],
+      "difficulty": 3,
+      "est_seconds": 8.5,
+      "programs": [
+        "advanced"
+      ],
+      "note": "связная бытовая речь, естественный темп"
+    },
+    {
+      "id": "ru-152",
+      "category": "daily_question",
+      "text": "Скажи, пожалуйста, ты успел посмотреть документы, которые я отправил вчера вечером?",
+      "focus": [
+        "question_intonation",
+        "long_form"
+      ],
+      "difficulty": 2,
+      "est_seconds": 4.2,
+      "programs": [
+        "advanced"
+      ],
+      "note": "повседневный вопрос с вопросительной интонацией"
+    },
+    {
+      "id": "ru-153",
+      "category": "emotion",
+      "text": "Я одновременно радуюсь и немного волнуюсь, потому что всё закончилось так быстро.",
+      "focus": [
+        "long_form",
+        "yo_sound"
+      ],
+      "difficulty": 3,
+      "est_seconds": 4.6,
+      "programs": [
+        "advanced"
+      ],
+      "note": "эмоциональная окраска и выразительность"
+    },
+    {
+      "id": "ru-154",
+      "category": "long_sentence",
+      "text": "Мы долго выбирали маршрут, спорили о времени выезда и в итоге решили отложить поездку до следующего месяца, когда станет теплее.",
+      "focus": [
+        "long_form",
+        "pause_structure"
+      ],
+      "difficulty": 3,
+      "est_seconds": 7.7,
+      "programs": [
+        "advanced"
+      ],
+      "note": "длинная фраза, дыхание и паузы"
+    },
+    {
+      "id": "ru-155",
+      "category": "request",
+      "text": "Если тебе не трудно, пришли, пожалуйста, фотографии с поездки, когда будет время.",
+      "focus": [
+        "long_form",
+        "clusters"
+      ],
+      "difficulty": 3,
+      "est_seconds": 4.6,
+      "programs": [
+        "advanced"
+      ],
+      "note": "просьба, мягкая вежливая интонация"
+    },
+    {
+      "id": "ru-156",
+      "category": "numbers",
+      "text": "Общая сумма составила триста семьдесят пять рублей и сорок копеек.",
+      "focus": [
+        "numbers_cardinal",
+        "currency"
+      ],
+      "difficulty": 2,
+      "est_seconds": 3.8,
+      "programs": [
+        "advanced"
+      ],
+      "note": "числительные, отчётливое произнесение"
+    },
+    {
+      "id": "ru-157",
+      "category": "dates",
+      "text": "Если всё пойдёт по плану, мы переедем в новую квартиру двадцать восьмого апреля.",
+      "focus": [
+        "dates",
+        "yo_sound"
+      ],
+      "difficulty": 3,
+      "est_seconds": 5.0,
+      "programs": [
+        "advanced"
+      ],
+      "note": "даты и порядковые числительные"
+    },
+    {
+      "id": "ru-158",
+      "category": "time",
+      "text": "Мы выехали в четверть седьмого утра, чтобы не попасть в пробку на выезде из города.",
+      "focus": [
+        "time_of_day",
+        "numbers_ordinal"
+      ],
+      "difficulty": 3,
+      "est_seconds": 5.8,
+      "programs": [
+        "advanced"
+      ],
+      "note": "время суток и числительные"
+    },
+    {
+      "id": "ru-159",
+      "category": "money",
+      "text": "Скидка действует только до конца недели, а полная стоимость курса составляет двенадцать тысяч рублей.",
+      "focus": [
+        "currency",
+        "long_form"
+      ],
+      "difficulty": 3,
+      "est_seconds": 5.4,
+      "programs": [
+        "advanced"
+      ],
+      "note": "денежные суммы и валюта"
+    },
+    {
+      "id": "ru-160",
+      "category": "places",
+      "text": "Если свернуть направо после моста, дорога приведёт к старой мельнице на берегу озера.",
+      "focus": [
+        "soft_consonants",
+        "clusters"
+      ],
+      "difficulty": 3,
+      "est_seconds": 5.0,
+      "programs": [
+        "advanced"
+      ],
+      "note": "топонимы и городские ориентиры"
+    },
+    {
+      "id": "ru-161",
+      "category": "hard_consonants",
+      "text": "Шило лежало в цирковом ящике, а жизнь шла своим чередом.",
+      "focus": [
+        "y_sound",
+        "sibilants"
+      ],
+      "difficulty": 3,
+      "est_seconds": 3.8,
+      "programs": [
+        "advanced"
+      ],
+      "note": "твёрдые согласные и кластеры"
+    },
+    {
+      "id": "ru-162",
+      "category": "soft_consonants",
+      "text": "Тонкая ветка черёмухи покачивалась над дорожкой, осыпая белые лепестки на влажную землю.",
+      "focus": [
+        "soft_consonants",
+        "yo_sound"
+      ],
+      "difficulty": 3,
+      "est_seconds": 4.6,
+      "programs": [
+        "advanced"
+      ],
+      "note": "мягкие согласные и звук ё"
+    },
+    {
+      "id": "ru-163",
+      "category": "stress",
+      "text": "Договоры подписаны, но бухгалтерия ещё проверяет счета.",
+      "focus": [
+        "stress_shift",
+        "sibilants"
+      ],
+      "difficulty": 3,
+      "est_seconds": 2.7,
+      "programs": [
+        "advanced"
+      ],
+      "note": "ударение, ритм и омографы"
+    },
+    {
+      "id": "ru-164",
+      "category": "abbreviations",
+      "text": "Аббревиатура ООО расшифровывается как общество с ограниченной ответственностью.",
+      "focus": [
+        "abbreviation_letter_by_letter",
+        "long_form"
+      ],
+      "difficulty": 3,
+      "est_seconds": 3.1,
+      "programs": [
+        "advanced"
+      ],
+      "note": "аббревиатуры по буквам и словом"
+    },
+    {
+      "id": "ru-165",
+      "category": "foreign_names",
+      "text": "Наш новый партнёр из Канады, Майкл Браун, говорит по-русски почти без акцента.",
+      "focus": [
+        "clusters",
+        "yo_sound"
+      ],
+      "difficulty": 3,
+      "est_seconds": 4.6,
+      "programs": [
+        "advanced"
+      ],
+      "note": "иностранные имена, фонетическая адаптация"
+    },
+    {
+      "id": "ru-166",
+      "category": "mixed_ru_en",
+      "text": "После онлайн-встречи я сделал скриншот таблицы и добавил его в общий чат.",
+      "focus": [
+        "code_switching",
+        "english_loanword"
+      ],
+      "difficulty": 3,
+      "est_seconds": 4.6,
+      "programs": [
+        "advanced"
+      ],
+      "note": "переключение кодов и англицизмы"
+    },
+    {
+      "id": "ru-167",
+      "category": "assistant_commands",
+      "text": "Сравни два варианта поездки и предложи самый быстрый маршрут с учётом пробок.",
+      "focus": [
+        "long_form",
+        "clusters"
+      ],
+      "difficulty": 3,
+      "est_seconds": 4.6,
+      "programs": [
+        "advanced"
+      ],
+      "note": "команда ассистенту, деловая интонация"
+    },
+    {
+      "id": "ru-168",
+      "category": "smart_home",
+      "text": "Если датчик покажет дым, включи сигнализацию и отправь уведомление на телефон.",
+      "focus": [
+        "sibilants",
+        "affricates"
+      ],
+      "difficulty": 3,
+      "est_seconds": 4.2,
+      "programs": [
+        "advanced"
+      ],
+      "note": "команды умному дому"
+    },
+    {
+      "id": "ru-169",
+      "category": "tv_control",
+      "text": "Найди вчерашний выпуск передачи о путешествиях и добавь его в избранное.",
+      "focus": [
+        "sibilants",
+        "long_form"
+      ],
+      "difficulty": 3,
+      "est_seconds": 4.2,
+      "programs": [
+        "advanced"
+      ],
+      "note": "управление телевизором"
+    },
+    {
+      "id": "ru-170",
+      "category": "filler_pauses",
+      "text": "Я, честно говоря, даже не знаю, с чего начать, потому что всё получилось совсем не так, как мы планировали.",
+      "focus": [
+        "long_form",
+        "pause_structure"
+      ],
+      "difficulty": 3,
+      "est_seconds": 7.3,
+      "programs": [
+        "advanced"
+      ],
+      "note": "паузы хезитации, разговорный ритм"
+    },
+    {
+      "id": "ru-171",
+      "category": "corrected_speech",
+      "text": "Сначала мы думали поехать на автобусе, но потом решили взять такси, потому что было уже поздно.",
+      "focus": [
+        "long_form",
+        "pause_structure"
+      ],
+      "difficulty": 3,
+      "est_seconds": 6.2,
+      "programs": [
+        "advanced"
+      ],
+      "note": "самокоррекция и уточнение"
+    },
+    {
+      "id": "ru-172",
+      "category": "minimal_pairs",
+      "text": "Ток в проводе был слабым, а ручей тёк всё быстрее, и мы решили вернуться домой.",
+      "focus": [
+        "minimal_pair",
+        "yo_sound"
+      ],
+      "difficulty": 3,
+      "est_seconds": 5.8,
+      "programs": [
+        "advanced"
+      ],
+      "note": "минимальные пары, различение звуков"
+    },
+    {
+      "id": "ru-173",
+      "category": "natural_talk",
+      "text": "Главная достопримечательность городка — старая водонапорная башня, которую постепенно превращают в небольшой музей.",
+      "focus": [
+        "long_form",
+        "compound_stress"
+      ],
+      "difficulty": 3,
+      "est_seconds": 4.6,
+      "programs": [
+        "advanced"
+      ],
+      "note": "связная бытовая речь, естественный темп"
+    },
+    {
+      "id": "ru-174",
+      "category": "long_sentence",
+      "text": "Я перечитал письмо дважды, отметил важные пункты, добавил пару вопросов на полях и только после этого нажал кнопку ответа.",
+      "focus": [
+        "listing",
+        "long_form"
+      ],
+      "difficulty": 3,
+      "est_seconds": 7.3,
+      "programs": [
+        "advanced"
+      ],
+      "note": "длинная фраза, дыхание и паузы"
+    },
+    {
+      "id": "ru-175",
+      "category": "long_sentence",
+      "text": "В маленькой мастерской пахло деревом и лаком, на стене висели старые инструменты, а у окна стоял почти готовый стул с изящной спинкой, тонкими ножками и мягким сиденьем.",
+      "focus": [
+        "long_form",
+        "soft_consonants"
+      ],
+      "difficulty": 3,
+      "est_seconds": 10.4,
+      "programs": [
+        "advanced"
+      ],
+      "note": "длинная фраза, дыхание и паузы"
+    }
+  ],
+  "web": {
+    "stamp": "luna-web-v1",
+    "interview": [
+      {
+        "id": "q-01",
+        "text": "Расскажите, как прошёл ваш сегодняшний день. Что запомнилось больше всего?",
+        "hint": "Говорите свободно 30–60 секунд, не читайте с листа.",
+        "seconds": 45,
+        "category": "interview"
+      },
+      {
+        "id": "q-02",
+        "text": "Опишите место, где вам нравится бывать. Что там особенного?",
+        "hint": "Можно говорить о комнате, парке, городе или поездке.",
+        "seconds": 45,
+        "category": "interview"
+      },
+      {
+        "id": "q-03",
+        "text": "Чему вы научились за последний год? Расскажите своими словами.",
+        "hint": "Не спешите, делайте естественные паузы.",
+        "seconds": 45,
+        "category": "interview"
+      },
+      {
+        "id": "q-04",
+        "text": "Представьте, что объясняете другу, как приготовить ваше любимое блюдо.",
+        "hint": "Пошагово, как в обычном разговоре.",
+        "seconds": 50,
+        "category": "interview"
+      },
+      {
+        "id": "q-05",
+        "text": "Вспомните смешную или неловкую ситуацию и расскажите её.",
+        "hint": "Живая интонация важнее идеального текста.",
+        "seconds": 40,
+        "category": "interview"
+      },
+      {
+        "id": "q-06",
+        "text": "Что бы вы изменили в своём городе, если бы могли?",
+        "hint": "Аргументируйте, но говорите спокойно.",
+        "seconds": 45,
+        "category": "interview"
+      },
+      {
+        "id": "q-07",
+        "text": "Расскажите о книге, фильме или спектакле, который вас зацепил.",
+        "hint": "Без цитат и пересказа целиком — только ваше впечатление.",
+        "seconds": 50,
+        "category": "interview"
+      },
+      {
+        "id": "q-08",
+        "text": "Как звучит ваш обычный день? Проведите меня по нему от утра до вечера.",
+        "hint": "Можно с числами, временем и небольшими отступлениями.",
+        "seconds": 60,
+        "category": "interview"
+      }
+    ],
+    "free_prompts": [
+      "Расскажите о том, что вас сейчас занимает.",
+      "Опишите свой идеальный выходной.",
+      "Поговорите о человеке, который на вас повлиял.",
+      "Вспомните поездку, которая вам понравилась."
+    ]
+  }
+}

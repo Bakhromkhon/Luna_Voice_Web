@@ -1,0 +1,14 @@
+{
+  "name": "LUNA Voice Web",
+  "short_name": "LUNA Voice",
+  "description": "Открытая студия записи голоса в браузере. Данные остаются на устройстве.",
+  "start_url": "../",
+  "scope": "../",
+  "display": "standalone",
+  "background_color": "#0b0e14",
+  "theme_color": "#0b0e14",
+  "lang": "ru",
+  "icons": [
+    {"src": "./logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}
+  ]
+}

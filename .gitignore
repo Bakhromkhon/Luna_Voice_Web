@@ -1,0 +1,11 @@
+node_modules/
+*.zip
+*.wav
+*.m4a
+*.flac
+*.mp3
+.DS_Store
+playwright-report/
+test-results/
+.env
+.env.*
