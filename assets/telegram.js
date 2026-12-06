@@ -67,6 +67,10 @@
     currentAudio: null,
     liveRaf: 0,
     pendingReplace: "",
+    recordTask: null,
+    frozenRecorder: null,
+    cancelStart: false,
+    micError: "",
     session: null,
     lastRenderedRoute: "",
   };
@@ -87,6 +91,7 @@
     if (Number.isNaN(date.getTime())) return esc(iso);
     return date.toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   };
+  const normalizeName = (value) => String(value || "").trim().toLocaleLowerCase("ru-RU");
   const plural = (n, forms) => {
     const abs = Math.abs(n) % 100, last = abs % 10;
     if (abs > 10 && abs < 20) return forms[2];
@@ -225,19 +230,21 @@
     } catch { /* desktop/old client */ }
     try {
       tg.BackButton?.onClick?.(() => {
-        if (state.sheet) { closeSheet(); return; }
+        if (state.sheet) { requestCloseSheet(); return; }
         if (state.route !== "record") { navigate("record"); return; }
         try { tg.close(); } catch { /* ignore */ }
       });
     } catch { /* ignore */ }
     try {
-      tg.onEvent("deactivated", () => { if (state.recording) stopRecording({ auto: true }); });
+      tg.onEvent("deactivated", freezeForBackground);
+      tg.onEvent("activated", finishFrozenRecording);
     } catch { /* ignore */ }
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden && state.recording) stopRecording({ auto: true });
+      if (document.hidden) freezeForBackground();
+      else finishFrozenRecording();
     });
     window.addEventListener("beforeunload", (event) => {
-      if (state.recording || state.saving) { event.preventDefault(); event.returnValue = "Идёт запись или сохранение."; }
+      if (state.recording || state.saving || state.frozenRecorder) { event.preventDefault(); event.returnValue = "Идёт запись или сохранение."; }
     });
   }
 
@@ -313,6 +320,9 @@
   }
 
   function currentProfile() { return state.profile; }
+  function processingAllowed() {
+    return !!state.profile && !state.profile.revokedAt && !!state.profile.consent?.record_store && !!state.profile.consent?.process_audio;
+  }
   function acceptedTakes() { return state.takes.filter((take) => take.status === "accepted"); }
   function totalSeconds() { return acceptedTakes().reduce((sum, take) => sum + (Number(take.duration) || 0), 0); }
 
@@ -325,7 +335,7 @@
     if (!state.corpus) return [];
     if (mode === "talk") {
       return (state.corpus.web?.free_prompts || ["Расскажите о том, что вас сейчас занимает."]).map((text, index) => ({
-        id: `talk-${index}`, text, hint: "Говорите своими словами, не читайте с листа. До 5 минут.", seconds: 90, kind: "talk", category: "free_speech",
+        id: `talk-${index}`, text, hint: "До 5 минут, своими словами.", seconds: 90, kind: "talk", category: "free_speech",
       }));
     }
     if (mode === "interview") {
@@ -441,6 +451,8 @@
   }
 
   async function resolveKey() {
+    const config = readVaultConfig();
+    const encryptedRows = await STORE.hasEncryptedRows(state.db);
     let secureAvailable = !!(tg?.SecureStorage && tg.isVersionAtLeast?.("9.0"));
     if (secureAvailable) {
       const got = await secureCall("getItem", SECURE_KEY);
@@ -451,24 +463,27 @@
           await startWithKey(await STORE.importKeyRaw(raw), "secure");
           return;
         } catch {
-          if (await STORE.hasEncryptedRows(state.db)) { renderLostKey("secure"); return; }
+          if (config) { renderPasswordGate("unlock"); return; }
+          if (encryptedRows) { renderLostKey("secure"); return; }
         }
       }
       if (got.err === "UNSUPPORTED" || got.err === "timeout") secureAvailable = false;
+      if (secureAvailable && config) { renderPasswordGate("unlock"); return; }
       if (secureAvailable && got.canRestore) { renderRestoreGate(); return; }
-      if (secureAvailable && await STORE.hasEncryptedRows(state.db)) { renderLostKey("secure"); return; }
+      if (secureAvailable && encryptedRows) { renderLostKey("secure"); return; }
       if (secureAvailable) {
         const raw = STORE.randomBytes(32);
-        const saved = await secureCall("setItem", SECURE_KEY, STORE.b64url(raw));
-        if (!saved.err) {
+        const encoded = STORE.b64url(raw);
+        const saved = await secureCall("setItem", SECURE_KEY, encoded);
+        const check = saved.err ? { err: saved.err } : await secureCall("getItem", SECURE_KEY);
+        if (!saved.err && saved.result === true && !check.err && check.result === encoded) {
           await startWithKey(await STORE.importKeyRaw(raw), "secure");
           return;
         }
       }
     }
-    const config = readVaultConfig();
     if (config) { renderPasswordGate("unlock"); return; }
-    if (await STORE.hasEncryptedRows(state.db)) { renderLostKey("password"); return; }
+    if (encryptedRows) { renderLostKey("password"); return; }
     renderPasswordGate("create");
   }
 
@@ -481,8 +496,8 @@
       <p>${isCreate ? "SecureStorage Telegram недоступен на этом устройстве. Пароль шифрует голосовые данные локально; он не сохраняется и не отправляется." : "Аудио и тексты зашифрованы. Введите пароль, чтобы открыть студию."}</p>
       ${message ? `<div class="notice bad mt-16">${icon("alert")}<div>${esc(message)}</div></div>` : ""}
       <form data-form="password" data-mode="${mode}" class="mt-16">
-        <div class="field"><label for="vault-pass">Пароль${isCreate ? " (минимум 8 символов)" : ""}</label><input class="input" id="vault-pass" type="password" minlength="8" autocomplete="${isCreate ? "new-password" : "current-password"}" required autofocus></div>
-        ${isCreate ? `<div class="field"><label for="vault-pass2">Повторите пароль</label><input class="input" id="vault-pass2" type="password" minlength="8" autocomplete="new-password" required></div><label class="check mt-8"><input type="checkbox" id="vault-understand"><span><b>Я понимаю, что пароль не восстанавливается</b><small>ZIP-экспорт — единственная переносимая копия.</small></span></label>` : ""}
+        <div class="field"><label for="vault-pass">Пароль${isCreate ? " (минимум 12 символов)" : ""}</label><input class="input" id="vault-pass" type="password" minlength="${isCreate ? "12" : "8"}" autocomplete="${isCreate ? "new-password" : "current-password"}" required autofocus></div>
+        ${isCreate ? `<div class="field"><label for="vault-pass2">Повторите пароль</label><input class="input" id="vault-pass2" type="password" minlength="12" autocomplete="new-password" required></div><label class="check mt-8"><input type="checkbox" id="vault-understand"><span><b>Я понимаю, что пароль не восстанавливается</b><small>ZIP-экспорт — единственная переносимая копия.</small></span></label>` : ""}
         <button class="btn primary block mt-16" type="submit">${isCreate ? "Создать хранилище" : "Открыть студию"}</button>
       </form>
       ${isCreate ? "" : `<button class="btn ghost block mt-8" data-action="forgot-password">Забыли пароль? Стереть данные</button>`}
@@ -518,7 +533,8 @@
   async function handlePasswordSubmit(form) {
     const mode = form.dataset.mode;
     const pass = $("#vault-pass", form)?.value || "";
-    if (pass.length < 8) { notify("Пароль должен быть не короче 8 символов", "warn"); return; }
+    if (mode === "create" && pass.length < 12) { notify("Пароль должен быть не короче 12 символов", "warn"); return; }
+    if (mode !== "create" && pass.length < 8) { notify("Пароль должен быть не короче 8 символов", "warn"); return; }
     try {
       if (mode === "create") {
         if (pass !== $("#vault-pass2", form)?.value) { notify("Пароли не совпадают", "warn"); return; }
@@ -566,25 +582,26 @@
       <form data-form="onboard" class="mt-16">
         <div class="field"><label for="onboard-name">Как вас называть в профиле</label><input class="input" id="onboard-name" value="${esc(name)}" maxlength="80" required></div>
         <div class="mt-12">
-          <label class="check"><input type="checkbox" id="onboard-own"><span><b>Я записываю свой голос</b><small>Это мой голос, не третьего лица.</small></span></label>
-          <label class="check mt-8"><input type="checkbox" id="onboard-adult"><span><b>Мне 18 лет или больше</b><small>Запись голоса — чувствительные данные.</small></span></label>
-          <label class="check mt-8"><input type="checkbox" id="onboard-record"><span><b>Разрешаю запись и хранение</b><small>Без этого студия не может работать.</small></span></label>
-          <label class="check mt-8"><input type="checkbox" id="onboard-process"><span><b>Разрешаю обработку</b><small>WAV, волна и оценка качества на устройстве.</small></span></label>
+          <label class="check"><input type="checkbox" id="onboard-own" required><span><b>Я записываю свой голос</b><small>Это мой голос, не третьего лица.</small></span></label>
+          <label class="check mt-8"><input type="checkbox" id="onboard-adult" required><span><b>Мне 18 лет или больше</b><small>Запись голоса — чувствительные данные.</small></span></label>
+          <label class="check mt-8"><input type="checkbox" id="onboard-record" required><span><b>Разрешаю запись и хранение</b><small>Без этого студия не может работать.</small></span></label>
+          <label class="check mt-8"><input type="checkbox" id="onboard-process" required><span><b>Разрешаю обработку</b><small>WAV, волна и оценка качества на устройстве.</small></span></label>
         </div>
         <div class="notice mt-12">${icon("shield")}<div>Клонирование, обучение, синтез, публикация и коммерция выключены. Их можно включить отдельно в разделе «Мой голос».</div></div>
-        <button class="btn primary block mt-16" type="submit">Начать</button>
+        <div class="notice bad mt-12" id="onboard-error" role="alert" hidden></div>
+        <button class="btn primary block mt-16 onboard-cta" type="submit">Начать</button>
       </form>
-      <p class="tiny mt-16">Нажимая «Начать», вы подтверждаете добровольное участие. Данные не отправляются в Telegram-чаты или на сервер.</p>
+      <p class="tiny mt-16">Нажимая «Начать», вы подтверждаете добровольное участие. Данные не отправляются в Telegram-чаты или на сервер. <a href="./PRIVACY.md" target="_blank" rel="noopener">Политика приватности</a>.</p>
     </div>`);
   }
 
   async function handleOnboarding(form) {
     const name = ($("#onboard-name", form)?.value || "").trim();
-    if (!name) { notify("Укажите имя", "warn"); return; }
-    if (!$("#onboard-own", form)?.checked || !$("#onboard-adult", form)?.checked || !$("#onboard-record", form)?.checked || !$("#onboard-process", form)?.checked) {
-      notify("Подтвердите все обязательные пункты", "warn");
-      return;
-    }
+    const error = $("#onboard-error");
+    const showError = (text) => { if (error) { error.hidden = false; error.innerHTML = `${icon("alert")}<div>${esc(text)}</div>`; } notify(text, "warn"); };
+    if (!name) { showError("Укажите имя"); $("#onboard-name", form)?.focus(); return; }
+    const missing = ["#onboard-own", "#onboard-adult", "#onboard-record", "#onboard-process"].find((id) => !$(`#onboard-${id.replace("#onboard-", "")}`, form)?.checked);
+    if (missing) { showError("Подтвердите все обязательные пункты"); $(`${missing}`, form)?.focus(); return; }
     const now = new Date().toISOString();
     const profile = {
       id: uuid(), name, kind: "owner", language: "ru-RU", notes: "",
@@ -612,7 +629,7 @@
   /* -------------------------------- rendering ------------------------------- */
 
   function shell(content, nav = true) {
-    return `<div class="screen">${content}</div>${nav ? navHTML() : ""}`;
+    return `<div class="screen">${content}<input type="file" id="import-file" accept=".zip,application/zip" hidden></div>${nav ? navHTML() : ""}`;
   }
 
   function navHTML() {
@@ -645,6 +662,7 @@
     state.lastRenderedRoute = state.route;
     syncBackButton();
     attachPlayers();
+    if (state.sheet?.type === "review") syncReviewButton();
     if (routeChanged && !state.recording) window.scrollTo(0, 0);
     if (state.recording) startLive();
   }
@@ -673,6 +691,7 @@
         <div class="timer-row"><span class="timer" id="rec-timer">${isRecording && state.recorder ? fmtClock(state.recorder.seconds) : "0:00"}</span><div class="level" aria-hidden="true"><div class="level-fill" id="live-level"></div></div></div>
         <canvas class="live-wave" id="live-wave" aria-label="Живая звуковая волна"></canvas>
       </section>
+      ${state.micError ? `<div class="notice bad mt-12">${icon("alert")}<div>${esc(state.micError)} <button class="link" data-action="open-browser">Открыть браузерную версию</button></div></div>` : ""}
       <div class="stats">
         <div class="stat"><b>${fmtMinutes(seconds)}</b><span>принятой речи</span></div>
         <div class="stat"><b>${acceptedTakes().length} <small>${plural(acceptedTakes().length, ["запись", "записи", "записей"])}</small></b><span>в профиле</span></div>
@@ -688,10 +707,11 @@
     if (!task) return "";
     const mode = state.mode;
     const position = `${state.cursor + 1} из ${getTasks(mode).length}`;
+    const locked = state.recording || state.starting || state.saving;
     const control = mode === "talk"
-      ? `<button class="btn sm ghost" data-action="next-talk">Другая тема ${icon("arrowR")}</button>`
-      : `<div class="row"><button class="icon-btn" data-action="prev-task" aria-label="Предыдущее">${icon("arrowL")}</button><button class="icon-btn" data-action="next-task" aria-label="Следующее">${icon("arrowR")}</button></div>`;
-    return `<div class="task-card"><div class="task-top"><span>${mode === "talk" ? "Свободная речь" : mode === "read" ? "Фраза" : "Вопрос"}</span><span>${mode === "talk" ? "Ваша тема" : position}</span></div><p class="task-text">${esc(task.text)}</p><div class="task-foot"><span class="tag">${icon("clock")} ${fmtMinutes(task.seconds)}</span>${control}</div></div>`;
+      ? `<button class="btn sm ghost" data-action="next-talk" ${locked ? "disabled" : ""}>Другая тема ${icon("arrowR")}</button>`
+      : `<div class="row"><button class="icon-btn" data-action="prev-task" aria-label="Предыдущее" ${locked || state.cursor <= 0 ? "disabled" : ""}>${icon("arrowL")}</button><button class="icon-btn" data-action="next-task" aria-label="Следующее" ${locked || state.cursor >= getTasks(mode).length - 1 ? "disabled" : ""}>${icon("arrowR")}</button></div>`;
+    return `<div class="task-card"><div class="task-top"><span>${mode === "talk" ? "Свободная речь" : mode === "read" ? "Фраза" : "Вопрос"}</span><span>${mode === "talk" ? "Ваша тема" : position}</span></div><p class="task-text">${esc(task.text)}</p><p class="task-note">${esc(task.hint)}</p><div class="task-foot"><span class="tag">${icon("clock")} до ${Math.max(1, Math.round(maxSecondsForMode() / 60))} мин</span>${control}</div></div>`;
   }
 
   function statusBadge(take) {
@@ -719,8 +739,8 @@
         <div class="kv"><span>Всего записей</span><b>${state.takes.length}</b></div>
         <div class="kv"><span>Ключ</span><b>${state.keyMode === "secure" ? "SecureStorage Telegram" : "Пароль"}</b></div>
         <div class="consent-grid">${CONSENT_ORDER.map((key) => `<span class="consent-chip ${profile.consent[key] ? "on" : ""}">${esc(CONSENT_SHORT[key])}</span>`).join("")}</div>
-        ${profile.revokedAt ? `<div class="notice bad mt-12">${icon("alert")}<div>Согласие отозвано ${esc(fmtDate(profile.revokedAt))}. Запись недоступна.</div></div>` : ""}
-        <div class="row mt-16"><button class="btn primary grow" data-action="open-export">${icon("archive")} Скачать ZIP</button><button class="btn ghost" data-action="open-consent">${icon("shield")} Разрешения</button></div><button class="btn ghost block mt-8" data-action="import-package">${icon("download")} Импорт ZIP из веб-версии</button>
+        ${profile.revokedAt ? `<div class="notice bad mt-12">${icon("alert")}<div>Согласие отозвано ${esc(fmtDate(profile.revokedAt))}. Запись, прослушивание, импорт и экспорт недоступны. Можно удалить записи или выдать разрешения заново.</div></div>` : ""}
+        <div class="row mt-16"><button class="btn primary grow" data-action="open-export" ${processingAllowed() ? "" : "disabled"}>${icon("archive")} Скачать ZIP</button><button class="btn ghost" data-action="open-consent">${icon("shield")} Разрешения</button></div><button class="btn ghost block mt-8" data-action="import-package" ${processingAllowed() ? "" : "disabled"}>${icon("download")} Импорт ZIP из веб-версии</button>
       </div>
       <div class="panel"><h3>Что дальше</h3><div class="kv"><span>Перенос в Studio</span><b>ZIP → Голоса → Импорт</b></div><div class="kv"><span>Последний экспорт</span><b>${state.lastExport ? fmtDate(state.lastExport) : "ещё не было"}</b></div><div class="notice mt-12">${icon("info")}<div>ZIP содержит голосовые данные. Передавайте его только в защищённое место.</div></div></div>`;
   }
@@ -739,7 +759,7 @@
   }
 
   function takeCard(take) {
-    return `<article class="take-card"><div class="between"><div class="grow"><div class="take-title">${esc(take.transcript || take.taskText || "Свободная речь")}</div><div class="take-sub"><span>${esc(MODES[take.mode]?.title || take.mode)}</span><span>·</span><span>${fmtClock(take.duration)}</span><span>·</span><span>${fmtDate(take.createdAt)}</span>${statusBadge(take)}</div></div></div><div class="player mt-8" data-player="${take.id}"></div><div class="take-actions">${take.status !== "accepted" ? `<button class="btn sm primary" data-action="accept-take" data-id="${take.id}">${icon("check")} Принять</button>` : ""}<button class="btn sm ghost" data-action="edit-transcript" data-id="${take.id}">${icon("edit")} Текст</button><button class="btn sm ghost" data-action="delete-take" data-id="${take.id}" aria-label="Удалить">${icon("trash")}</button></div></article>`;
+    return `<article class="take-card"><div class="between"><div class="grow"><div class="take-title">${esc(take.transcript || take.taskText || "Свободная речь")}</div><div class="take-sub"><span>${esc(MODES[take.mode]?.title || take.mode)}</span><span>·</span><span>${fmtClock(take.duration)}</span><span>·</span><span>${fmtDate(take.createdAt)}</span>${statusBadge(take)}</div></div></div><div class="player mt-8" data-player="${esc(take.id)}"></div><div class="take-actions">${take.status !== "accepted" ? `<button class="btn sm primary" data-action="accept-take" data-id="${take.id}">${icon("check")} Принять</button>` : ""}<button class="btn sm ghost" data-action="edit-transcript" data-id="${take.id}">${icon("edit")} Текст</button><button class="btn sm ghost" data-action="delete-take" data-id="${take.id}" aria-label="Удалить">${icon("trash")}</button></div></article>`;
   }
 
   function profileScreen() {
@@ -747,8 +767,8 @@
     return `${topbar()}
       <section class="greeting"><span class="eyebrow">Аккаунт</span><h1>Профиль</h1><p>Telegram подтверждает запуск. Голосовые данные остаются локальными.</p></section>
       <div class="panel"><h2>${esc(displayName(state.user))}</h2><div class="tiny muted">@${esc(state.user.username || "telegram")} · ID ${esc(state.userId)}</div><div class="kv mt-8"><span>Запуск</span><b>подпись Telegram проверена</b></div><div class="kv"><span>Хранилище</span><b>${secure ? "SecureStorage · Keychain/Keystore" : "Пароль · PBKDF2"}</b></div><div class="kv"><span>Шифрование</span><b>AES-256-GCM</b></div><div class="kv"><span>Сервер</span><b>нет</b></div></div>
-      <div class="panel"><h3>Действия</h3><button class="btn primary block mt-8" data-action="open-export">${icon("archive")} Скачать ZIP</button><button class="btn ghost block mt-8" data-action="import-package">${icon("download")} Импорт ZIP из веб-версии</button><input type="file" id="import-file" accept=".zip,application/zip" hidden>${tg?.isVersionAtLeast?.("8.0") ? `<button class="btn ghost block mt-8" data-action="add-home">${icon("home")} Добавить на главный экран</button>` : ""}<button class="btn ghost block mt-8" data-action="open-browser">${icon("info")} Открыть браузерную версию</button><button class="btn danger block mt-8" data-action="delete-data">${icon("trash")} Удалить локальные данные</button></div>
-      <div class="panel"><h3>Границы</h3><p class="tiny muted mt-8">Это клиентская проверка initData по публичному ключу Telegram, а не серверная авторизация. Автоматического STT, TTS, синхронизации и отправки аудио в Telegram нет. ZIP не подписан.</p><div class="notice mt-12">${icon("lock")}<div>${secure ? "Ключ хранится в защищённом хранилище Telegram на этом устройстве." : "Ключ выводится из пароля и существует только в памяти вкладки."}</div></div></div>`;
+      <div class="panel"><h3>Действия</h3><button class="btn primary block mt-8" data-action="open-export" ${processingAllowed() ? "" : "disabled"}>${icon("archive")} Скачать ZIP</button><button class="btn ghost block mt-8" data-action="import-package" ${processingAllowed() ? "" : "disabled"}>${icon("download")} Импорт ZIP из веб-версии</button>${tg?.isVersionAtLeast?.("8.0") ? `<button class="btn ghost block mt-8" data-action="add-home">${icon("home")} Добавить на главный экран</button>` : ""}<button class="btn ghost block mt-8" data-action="open-browser">${icon("info")} Открыть браузерную версию</button><button class="btn danger block mt-8" data-action="delete-data">${icon("trash")} Удалить локальные данные</button></div>
+      <div class="panel"><h3>Границы</h3><p class="tiny muted mt-8"><a href="./PRIVACY.md" target="_blank" rel="noopener">Политика приватности</a>. Это клиентская проверка initData по публичному ключу Telegram, а не серверная авторизация. Автоматического STT, TTS, синхронизации и отправки аудио в Telegram нет. ZIP не подписан.</p><div class="notice mt-12">${icon("lock")}<div>${secure ? "Ключ хранится в защищённом хранилище Telegram на этом устройстве." : "Ключ выводится из пароля и существует только в памяти вкладки."}</div></div></div>`;
   }
 
   /* --------------------------------- sheets -------------------------------- */
@@ -763,7 +783,7 @@
   }
 
   function sheetWrap(title, subtitle, body) {
-    return `<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sheet-card"><div class="sheet-head"><div><h2>${esc(title)}</h2><div class="sheet-sub">${esc(subtitle)}</div></div><button class="icon-btn" data-action="close-sheet" aria-label="Закрыть">${icon("x")}</button></div>${body}</div></div>`;
+    return `<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sheet-card" tabindex="-1"><div class="sheet-head"><div><h2>${esc(title)}</h2><div class="sheet-sub">${esc(subtitle)}</div></div><button class="icon-btn" data-action="close-sheet" aria-label="Закрыть">${icon("x")}</button></div>${body}</div></div>`;
   }
 
   function reviewSheet() {
@@ -771,10 +791,10 @@
     if (!take) return "";
     const needsTranscript = take.mode === "talk" || take.mode === "interview";
     return sheetWrap("Запись готова", `${fmtClock(take.duration)} · ${take.sampleRate} Гц · PCM 16-bit`, `
-      <div class="player" data-player="${take.id}"></div>
+      <div class="player" data-player="${esc(take.id)}"></div>
       <div class="quality ${qualityClass(take)} mt-12"><b>${esc(take.quality?.title || "Качество не оценено")}</b><span>${esc(take.quality?.message || "Запись сохранена локально.")}</span></div>
       ${needsTranscript ? `<div class="field"><label for="review-transcript">Расшифровка вручную (необязательно)</label><textarea class="input" id="review-transcript" rows="4" placeholder="Автоматического STT нет. Без подтверждённого текста запись останется черновиком.">${esc(take.transcript || "")}</textarea><label class="check mt-8"><input type="checkbox" id="review-confirm" ${take.transcriptConfirmed ? "checked" : ""}><span><b>Текст подтверждён</b><small>Проверьте каждое слово вручную.</small></span></label></div>` : `<div class="notice mt-12">${icon("info")}<div>Текст задания известен. Запись можно принять.</div></div>`}
-      <div class="sheet-actions"><button class="btn primary" data-action="save-review">${icon("check")} Сохранить</button><button class="btn ghost" data-action="rerecord">${icon("mic")} Перезаписать</button></div>
+      <div class="sheet-actions"><button class="btn primary" id="review-save" data-action="save-review">${icon("check")} ${!needsTranscript ? "Сохранить" : (take.transcriptConfirmed && String(take.transcript || "").trim() ? "Сохранить и принять" : "Сохранить черновик")}</button><button class="btn ghost" data-action="rerecord">${icon("mic")} Перезаписать</button></div>
       <button class="btn ghost block mt-8" data-action="delete-review">${icon("trash")} Удалить</button>`);
   }
 
@@ -810,13 +830,34 @@
   function openSheet(sheet) {
     state.sheet = sheet;
     render();
+    const card = $("#sheet .sheet-card");
+    if (card) card.focus({ preventScroll: true });
     haptic("selectionChanged");
+  }
+
+  async function requestCloseSheet() {
+    if (state.sheet?.type === "review" || state.sheet?.type === "transcript") {
+      const take = state.takes.find((item) => item.id === state.sheet.takeId);
+      const input = state.sheet.type === "review" ? $("#review-transcript") : $("#transcript-edit");
+      if (take && input && input.value.trim() && input.value.trim() !== String(take.transcript || "").trim()) {
+        if (!await showConfirm("Текст не сохранён. Закрыть без сохранения расшифровки?")) return;
+      }
+    }
+    closeSheet();
   }
 
   function closeSheet() {
     state.sheet = null;
     state.exportResult = null;
     render();
+  }
+
+  function syncReviewButton() {
+    const button = $("#review-save");
+    const take = state.takes.find((item) => item.id === state.sheet?.takeId);
+    if (!button || !take || (take.mode !== "talk" && take.mode !== "interview")) return;
+    const ready = !!$("#review-confirm")?.checked && !!$("#review-transcript")?.value.trim();
+    button.innerHTML = `${icon("check")} ${ready ? "Сохранить и принять" : "Сохранить черновик"}`;
   }
 
   /* -------------------------------- recording ------------------------------- */
@@ -827,6 +868,11 @@
 
   async function startRecording() {
     if (state.recording || state.starting || state.saving) return;
+    if (state.frozenRecorder) {
+      notify("Сохраняю запись, которая была прервана сворачиванием", "warn");
+      await finishFrozenRecording();
+      return;
+    }
     const profile = currentProfile();
     if (!profile) { renderOnboarding(); return; }
     if (profile.revokedAt || !profile.consent.record_store || !profile.consent.process_audio) {
@@ -837,11 +883,23 @@
     haptic("impactOccurred", "medium");
     try { tg?.hideKeyboard?.(); } catch { /* ignore */ }
     state.starting = true;
+    state.cancelStart = false;
     render();
     const recorder = new AUDIO.Recorder({ maxSeconds: maxSecondsForMode(), onLimit: () => stopRecording({ auto: true }) });
     try {
       await recorder.start();
+      if (document.hidden || state.cancelStart) {
+        recorder.dispose();
+        state.starting = false;
+        state.recording = false;
+        state.cancelStart = false;
+        state.pendingReplace = "";
+        render();
+        return;
+      }
       state.recorder = recorder;
+      state.micError = "";
+      state.recordTask = currentTask();
       state.recording = true;
       state.starting = false;
       protectRecording(true);
@@ -851,13 +909,18 @@
     } catch (error) {
       state.starting = false;
       state.recording = false;
+      state.pendingReplace = "";
       try { recorder.dispose(); } catch { /* ignore */ }
       render();
       const message = error?.name === "NotAllowedError"
         ? "Разрешите доступ к микрофону в Telegram и повторите."
         : error?.name === "NotFoundError"
           ? "Микрофон не найден. Откройте браузерную версию."
-          : `Не удалось начать запись: ${error.message || error}`;
+          : error?.name === "NotSupportedError" || !navigator.mediaDevices
+            ? "Этот WebView не поддерживает запись. Откройте браузерную версию."
+            : `Не удалось начать запись: ${error.message || error}`;
+      state.micError = message;
+      render();
       notify(message, "err");
     }
   }
@@ -869,43 +932,51 @@
     state.recording = false;
     state.saving = true;
     cancelLive();
-    protectRecording(false);
     render();
-    let result;
-    try { result = await recorder.stop(); }
-    catch (error) { state.saving = false; render(); notify("Не удалось завершить запись", "err"); return; }
-    if (discard) {
-      state.saving = false;
-      state.sheet = null;
-      render();
-      return;
-    }
-    if (!result || result.duration < 0.35) {
-      state.saving = false; render();
-      if (!auto) notify("Слишком короткая запись — попробуйте ещё раз", "warn");
-      return;
-    }
-    const task = currentTask();
-    const take = {
-      id: uuid(), profileId: state.profile.id, mode: state.mode,
-      promptId: task?.id || "free", taskText: task?.text || "Свободная речь",
-      question: state.mode === "interview" ? task?.text || "" : "",
-      transcript: "", transcriptConfirmed: false, status: "draft",
-      blob: result.blob, mime: "audio/wav", bytes: result.blob.size,
-      duration: result.duration, sampleRate: result.sampleRate, channels: 1, bitDepth: 16,
-      capturePath: result.capturePath || "telegram-webview-pcm", peaks: result.peaks,
-      quality: result.quality, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
-      appVersion: APP_VERSION, sha256: "",
-    };
-    try { take.sha256 = await sha256Hex(new Uint8Array(await result.blob.arrayBuffer())); } catch { /* digest is optional */ }
     try {
+      const result = await recorder.stop();
+      if (discard) {
+        state.pendingReplace = "";
+        state.recordTask = null;
+        state.saving = false;
+        state.sheet = null;
+        render();
+        return;
+      }
+      if (!result || result.duration < 0.35) {
+        state.pendingReplace = "";
+        state.recordTask = null;
+        state.saving = false;
+        render();
+        if (!auto) notify("Слишком короткая запись — попробуйте ещё раз", "warn");
+        return;
+      }
+      if (!state.profile || state.profile.revokedAt || !state.profile.consent.record_store || !state.profile.consent.process_audio) {
+        throw new Error("Согласие отозвано — запись не сохранена");
+      }
+      const task = state.recordTask || currentTask();
+      const take = {
+        id: uuid(), profileId: state.profile.id, mode: state.mode,
+        promptId: task?.id || "free", taskText: task?.text || "Свободная речь",
+        question: state.mode === "interview" ? task?.text || "" : "",
+        transcript: "", transcriptConfirmed: false, status: "draft",
+        blob: result.blob, mime: "audio/wav", bytes: result.blob.size,
+        duration: result.duration, sampleRate: result.sampleRate, channels: 1, bitDepth: 16,
+        capturePath: result.capturePath || "telegram-webview-pcm", peaks: result.peaks,
+        quality: result.quality, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+        appVersion: APP_VERSION, sha256: "",
+      };
+      try { take.sha256 = await sha256Hex(new Uint8Array(await result.blob.arrayBuffer())); } catch { /* digest is optional */ }
       await state.store.putTake(take);
       if (state.pendingReplace && state.pendingReplace !== take.id) {
         await state.store.deleteTake(state.pendingReplace).catch(() => {});
         state.takes = state.takes.filter((t) => t.id !== state.pendingReplace);
         state.pendingReplace = "";
       }
+      take.blob = null;
       state.takes = [take, ...state.takes].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      state.recordTask = null;
+      state.pendingReplace = "";
       state.saving = false;
       state.sheet = { type: "review", takeId: take.id };
       await saveSession();
@@ -913,10 +984,35 @@
       haptic("notificationOccurred", "success");
       if (auto) notify("Запись остановлена и сохранена как черновик", "warn");
     } catch (error) {
+      state.pendingReplace = "";
+      state.recordTask = null;
       state.saving = false;
+      try { recorder.dispose(); } catch { /* ignore */ }
       render();
       notify(`Не удалось сохранить: ${error.message || error}`, "err");
+    } finally {
+      protectRecording(false);
     }
+  }
+
+  function freezeForBackground() {
+    if (state.starting) state.cancelStart = true;
+    const recorder = state.recorder;
+    if (!recorder) return;
+    recorder.freeze();
+    state.frozenRecorder = recorder;
+    state.recorder = null;
+    state.recording = false;
+    cancelLive();
+    render();
+  }
+
+  async function finishFrozenRecording() {
+    const recorder = state.frozenRecorder;
+    if (!recorder) return;
+    state.frozenRecorder = null;
+    state.recorder = recorder;
+    await stopRecording({ auto: true });
   }
 
   function startLive() {
@@ -987,6 +1083,7 @@
   }
 
   function mountPlayer(container, take) {
+    if (!processingAllowed()) { container.innerHTML = '<span class="tiny faint">Аудио закрыто после отзыва согласия</span>'; return; }
     container.innerHTML = `<button class="player-btn" type="button" aria-label="Воспроизвести">${icon("play")}</button><canvas aria-label="Волна записи"></canvas><span class="player-time">0:00</span>`;
     const button = $(".player-btn", container);
     const canvas = $("canvas", container);
@@ -1066,6 +1163,7 @@
   async function importPackage(file) {
     if (!file) return;
     if (!state.profile) { notify("Сначала создайте профиль", "warn"); return; }
+    if (!processingAllowed()) { notify("Согласие отозвано: импорт заблокирован", "warn"); return; }
     if (file.size > 200 * 1024 * 1024) { notify("ZIP больше 200 МБ", "err"); return; }
     if (!file.name.toLowerCase().endsWith(".zip")) { notify("Нужен ZIP-пакет", "warn"); return; }
     setBusy(true, "Проверяю ZIP…");
@@ -1081,11 +1179,19 @@
       const manifest = JSON.parse(new TextDecoder().decode(manifestBytes));
       if (!manifest || manifest.format !== "luna-voice-portable/v1" || !Array.isArray(manifest.takes)) throw new Error("Неизвестный формат пакета");
       if (manifest.takes.length > 200) throw new Error("Слишком много записей в пакете");
+      const importedProfile = manifest.profile;
+      if (!importedProfile || typeof importedProfile !== "object") throw new Error("В пакете нет профиля");
+      if (importedProfile.kind && importedProfile.kind !== "owner") throw new Error("Пакет приглашённого диктора нельзя объединять с личным профилем");
+      if (importedProfile.revoked_at) throw new Error("Пакет создан после отзыва согласия");
+      if (importedProfile.telegram_user_id && String(importedProfile.telegram_user_id) !== String(state.userId)) throw new Error("Пакет принадлежит другому Telegram-пользователю");
+      if (!importedProfile.name || normalizeName(importedProfile.name) !== normalizeName(state.profile.name)) {
+        throw new Error("Имя профиля в ZIP не совпадает с текущим. Переименуйте профиль в источнике или здесь и повторите импорт.");
+      }
       const declared = new Set(manifest.takes.map((take) => String(take?.file || "")));
       if (declared.size !== checksums.size || [...declared].some((name) => !checksums.has(name))) throw new Error("Список файлов не совпадает с checksums.sha256");
       const valid = manifest.takes.filter((take) => take && typeof take === "object");
       if (!valid.length) throw new Error("В пакете нет записей");
-      if (!await showConfirm(`Импортировать ${valid.length} записей в текущий профиль? Разрешения из ZIP не применяются.`)) { setBusy(false); return; }
+      if (!await showConfirm(`Импортировать ${valid.length} записей как черновики в профиль «${state.profile.name}»? Разрешения из ZIP не применяются.`)) { setBusy(false); return; }
       let totalDuration = 0;
       for (let index = 0; index < valid.length; index += 1) {
         const raw = valid[index];
@@ -1102,14 +1208,13 @@
         if (totalDuration > 3600) throw new Error("Суммарная длительность больше 60 минут");
         const mode = raw.mode === "interview" ? "interview" : (raw.mode === "read" || raw.mode === "quick" || raw.mode === "training") ? "read" : "talk";
         const confirmed = raw.transcript_confirmed === true;
-        const accepted = raw.status === "accepted" && (mode === "read" || (confirmed && String(raw.transcript || "").trim()));
         const take = {
           id: uuid(), profileId: state.profile.id, mode,
           promptId: String(raw.prompt_id || "import").slice(0, 120),
           taskText: String(raw.prompt_text || raw.transcript || "Импорт").slice(0, 4000),
           question: mode === "interview" ? String(raw.question || raw.prompt_text || "").slice(0, 4000) : "",
           transcript: String(raw.transcript || "").slice(0, 8000), transcriptConfirmed: confirmed,
-          status: accepted ? "accepted" : "draft",
+          status: "draft",
           blob: new Blob([bytes], { type: "audio/wav" }), mime: "audio/wav", bytes: bytes.length,
           duration: wav.duration, sampleRate: wav.sampleRate, channels: wav.channels, bitDepth: 16,
           capturePath: "web-import", peaks: wav.peaks, quality: raw.quality && typeof raw.quality === "object" ? raw.quality : null,
@@ -1117,6 +1222,7 @@
         };
         await state.store.putTake(take);
         importedIds.push(take.id);
+        take.blob = null;
         state.takes.unshift(take);
         setBusy(true, `Импортирую ${index + 1}/${valid.length}…`);
       }
@@ -1125,7 +1231,7 @@
       state.sheet = null;
       render();
       haptic("notificationOccurred", "success");
-      notify(`Импортировано записей: ${importedIds.length}`);
+      notify(`Импортировано черновиков: ${importedIds.length}. Проверьте и примите записи в библиотеке.`);
     } catch (error) {
       for (const id of importedIds) { try { await state.store.deleteTake(id); } catch { /* ignore */ } }
       state.takes = state.takes.filter((take) => !importedIds.includes(take.id));
@@ -1146,7 +1252,7 @@
 
   function navigate(route) {
     if (!["record", "voice", "library", "profile"].includes(route)) return;
-    if (state.recording || state.saving) { notify("Остановите запись или дождитесь сохранения", "warn"); return; }
+    if (state.recording || state.starting || state.saving) { notify("Остановите запись или дождитесь сохранения", "warn"); return; }
     state.route = route;
     state.sheet = null;
     state.libraryQuery = route === "library" ? state.libraryQuery : "";
@@ -1158,6 +1264,7 @@
   async function saveReview() {
     const take = state.takes.find((t) => t.id === state.sheet?.takeId);
     if (!take) return;
+    if (!processingAllowed()) { notify("Согласие отозвано: изменение записей заблокировано", "warn"); return; }
     if (take.mode === "talk" || take.mode === "interview") {
       take.transcript = ($("#review-transcript")?.value || "").trim();
       take.transcriptConfirmed = !!$("#review-confirm")?.checked;
@@ -1180,6 +1287,7 @@
   async function acceptTake(id) {
     const take = state.takes.find((t) => t.id === id);
     if (!take) return;
+    if (!processingAllowed()) { notify("Согласие отозвано: принятие заблокировано", "warn"); return; }
     if ((take.mode === "talk" || take.mode === "interview") && (!take.transcriptConfirmed || !String(take.transcript || "").trim())) {
       notify("Сначала подтвердите текст", "warn");
       openSheet({ type: "transcript", takeId: id });
@@ -1207,6 +1315,7 @@
   async function saveTranscript(id) {
     const take = state.takes.find((t) => t.id === id);
     if (!take) return;
+    if (!processingAllowed()) { notify("Согласие отозвано: изменение текста заблокировано", "warn"); return; }
     const text = ($("#transcript-edit")?.value || "").trim();
     const confirmed = !!$("#transcript-edit-confirm")?.checked;
     if (confirmed && !text) { notify("Введите текст", "warn"); return; }
@@ -1235,13 +1344,16 @@
   }
 
   async function revokeConsent() {
-    if (!await showConfirm("Отозвать все разрешения? Активная запись будет остановлена, записи останутся в библиотеке.")) return;
+    if (state.saving || state.starting) { notify("Дождитесь завершения сохранения", "warn"); return; }
+    if (!await showConfirm("Отозвать все разрешения? Активная запись будет остановлена и не сохранится, записи останутся в библиотеке.")) return;
     if (state.recording) await stopRecording({ auto: true, discard: true });
     const profile = state.profile;
     profile.consent = { record_store: false, process_audio: false, clone_voice: false, train_models: false, local_use: false, publish: false, commercial: false, adult_confirmed: true, granted_by: profile.name, relationship: "self" };
     profile.revokedAt = new Date().toISOString();
     profile.updatedAt = new Date().toISOString();
     await state.store.put("profiles", profile);
+    state.store.clearAudioCache?.();
+    clearPlayers();
     state.sheet = null;
     render();
     notify("Согласие отозвано", "warn");
@@ -1270,10 +1382,11 @@
   }
 
   async function runExport() {
+    if (!processingAllowed()) { notify("Согласие отозвано: экспорт заблокирован", "warn"); return; }
     const selected = state.exportDrafts ? state.takes.filter((t) => t.status !== "rejected") : acceptedTakes();
     if (!selected.length) { notify("Нет записей для экспорта", "warn"); return; }
     const bytes = selected.reduce((sum, take) => sum + (take.bytes || take.blob?.size || 0), 0);
-    if (bytes > MAX_PACKAGE_MB * 1024 * 1024) { notify(`Пакет больше ${MAX_PACKAGE_MB} МБ. Экспортируйте частями.`, "err"); return; }
+    if (bytes > MAX_PACKAGE_MB * 1024 * 1024) { notify(`Пакет больше ${MAX_PACKAGE_MB} МБ. Удалите лишние записи: выбор подмножества пока не реализован.`, "err"); return; }
     setBusy(true, "Собираю ZIP…");
     try {
       const result = await PACKAGE.buildPackage({
@@ -1328,20 +1441,26 @@
       case "start-record": await startRecording(); break;
       case "stop-record": await stopRecording(); break;
       case "set-mode": {
-        if (state.recording || state.saving) { notify("Остановите запись", "warn"); break; }
+        if (state.recording || state.starting || state.saving) { notify("Остановите запись", "warn"); break; }
         state.cursors[state.mode] = state.cursor;
         state.mode = target.dataset.mode;
         state.cursor = Number(state.cursors[state.mode]) || 0;
         state.sheet = null;
         saveSession(); render(); haptic("selectionChanged"); break;
       }
-      case "prev-task": state.cursor = Math.max(0, state.cursor - 1); state.cursors[state.mode] = state.cursor; saveSession(); render(); break;
-      case "next-task": state.cursor = Math.min(getTasks(state.mode).length - 1, state.cursor + 1); state.cursors[state.mode] = state.cursor; saveSession(); render(); break;
-      case "next-talk": state.cursor = (state.cursor + 1) % Math.max(1, getTasks("talk").length); state.cursors.talk = state.cursor; saveSession(); render(); break;
+      case "prev-task":
+        if (state.recording || state.starting || state.saving) { notify("Сначала остановите запись", "warn"); break; }
+        state.cursor = Math.max(0, state.cursor - 1); state.cursors[state.mode] = state.cursor; saveSession(); render(); break;
+      case "next-task":
+        if (state.recording || state.starting || state.saving) { notify("Сначала остановите запись", "warn"); break; }
+        state.cursor = Math.min(getTasks(state.mode).length - 1, state.cursor + 1); state.cursors[state.mode] = state.cursor; saveSession(); render(); break;
+      case "next-talk":
+        if (state.recording || state.starting || state.saving) { notify("Сначала остановите запись", "warn"); break; }
+        state.cursor = (state.cursor + 1) % Math.max(1, getTasks("talk").length); state.cursors.talk = state.cursor; saveSession(); render(); break;
       case "open-consent": openSheet({ type: "consent" }); break;
       case "save-consent": await saveConsent(); break;
       case "revoke-consent": await revokeConsent(); break;
-      case "close-sheet": closeSheet(); break;
+      case "close-sheet": await requestCloseSheet(); break;
       case "save-review": await saveReview(); break;
       case "rerecord": {
         const id = state.sheet?.takeId;
@@ -1353,8 +1472,12 @@
       case "edit-transcript": openSheet({ type: "transcript", takeId: target.dataset.id }); break;
       case "save-transcript": await saveTranscript(target.dataset.id); break;
       case "delete-take": await deleteTake(target.dataset.id); break;
-      case "open-export": state.exportResult = null; openSheet({ type: "export" }); break;
-      case "import-package": $("#import-file")?.click(); break;
+      case "open-export":
+        if (!processingAllowed()) { notify("Согласие отозвано: экспорт заблокирован", "warn"); break; }
+        state.exportResult = null; openSheet({ type: "export" }); break;
+      case "import-package":
+        if (!processingAllowed()) { notify("Согласие отозвано: импорт заблокирован", "warn"); break; }
+        $("#import-file")?.click(); break;
       case "run-export": await runExport(); break;
       case "download-export": downloadExport(); break;
       case "share-export": await shareExport(); break;
@@ -1389,6 +1512,10 @@
     catch (error) { console.error(error); notify(error.message || "Действие не выполнено", "err"); }
   });
 
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && state.sheet) { event.preventDefault(); requestCloseSheet(); }
+  });
+
   document.addEventListener("submit", async (event) => {
     const form = event.target.closest("form[data-form]");
     if (!form) return;
@@ -1398,6 +1525,7 @@
   });
 
   document.addEventListener("input", (event) => {
+    if (event.target.id === "review-transcript" || event.target.id === "review-confirm") syncReviewButton();
     if (event.target.id === "library-search") {
       state.libraryQuery = event.target.value;
       const position = event.target.selectionStart;
@@ -1425,6 +1553,10 @@
   /* --------------------------------- boot ---------------------------------- */
 
   async function boot() {
+    if (window.top !== window.self) {
+      document.body.innerHTML = '<div class="fallback">LUNA Voice не открывается во фрейме. Откройте Mini App напрямую.</div>';
+      return;
+    }
     if (!tg || !tg.initData) { renderBrowserFallback(); return; }
     initTelegramChrome();
     const auth = AUTH?.verifyInitData?.(tg.initData, { botId: BOT_ID, maxAgeSeconds: 86400 });

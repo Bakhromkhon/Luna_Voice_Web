@@ -557,21 +557,26 @@
 
     async stop() {
       if (!this.active) return null;
+      const capturePath = this.capturePath;
+      const mode = this.mode;
       this.active = false;
       if (this._timer) clearInterval(this._timer);
-      if (this.mode === "worklet" && this.node?.port) {
-        this.node.port.postMessage({ command: "stop" });
-        await new Promise((resolve) => setTimeout(resolve, 90));
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 40));
+      try {
+        if (this.mode === "worklet" && this.node?.port) {
+          this.node.port.postMessage({ command: "stop" });
+          await new Promise((resolve) => setTimeout(resolve, 90));
+        } else {
+          await new Promise((resolve) => setTimeout(resolve, 40));
+        }
+        const sampleRate = this.sampleRate;
+        const duration = this.seconds;
+        const peaks = pcmPeaks(this.chunks, 320);
+        const quality = analyzePcm(this.chunks, sampleRate);
+        const blob = encodeWav(this.chunks, sampleRate);
+        return { blob, duration, sampleRate, peaks, quality, capturePath, mode };
+      } finally {
+        this.dispose();
       }
-      const sampleRate = this.sampleRate;
-      const duration = this.seconds;
-      const peaks = pcmPeaks(this.chunks, 320);
-      const quality = analyzePcm(this.chunks, sampleRate);
-      const blob = encodeWav(this.chunks, sampleRate);
-      this.dispose();
-      return { blob, duration, sampleRate, peaks, quality };
     }
 
     dispose() {

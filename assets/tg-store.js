@@ -7,7 +7,7 @@
   const TEXT = new TextEncoder();
   const TEXT_DECODER = new TextDecoder();
   const DB_VERSION = 1;
-  const CACHE_LIMIT = 6;
+  const CACHE_LIMIT = 2;
 
   function b64url(bytes) {
     let binary = "";
@@ -132,7 +132,7 @@
     }
 
     async function decryptRecord(store, record) {
-      if (!record || record.enc !== 1) return record;
+      if (!record || record.enc !== 1) throw new Error("Незашифрованная запись отклонена");
       if (store === "meta") return { key: record.key, value: await decryptJson(record, key) };
       return { ...(await decryptJson(record, key)), id: record.id };
     }
@@ -208,6 +208,8 @@
       return false;
     }
 
+    function clearAudioCache() { audioCache.clear(); }
+
     async function clearAll() {
       audioCache.clear();
       for (const store of ["profiles", "takes", "audio", "meta"]) {
@@ -229,6 +231,7 @@
       metaSet,
       hasEncryptedRows,
       clearAll,
+      clearAudioCache,
     };
   }
 

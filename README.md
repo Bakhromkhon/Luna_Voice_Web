@@ -2,9 +2,9 @@
 
 **Открытая студия записи голоса в браузере.** Запись с микрофона, локальные профили, подготовленные тексты, интервью, свободная речь и ZIP-пакет для переноса в локальную LUNA Voice Studio. Локальная библиотека шифруется паролем пользователя.
 
-**Live:** https://bakhromkhon.github.io/Luna_Voice_Web/  
-**Telegram Mini App:** https://bakhromkhon.github.io/Luna_Voice_Web/telegram.html  
-**Бот:** [@LunaFlowAssistantBot](https://t.me/LunaFlowAssistantBot)  
+**Live:** https://bakhromkhon.github.io/Luna_Voice_Web/
+**Telegram Mini App:** https://bakhromkhon.github.io/Luna_Voice_Web/telegram.html
+**Бот:** [@LunaFlowAssistantBot](https://t.me/LunaFlowAssistantBot)
 **Версия:** R03 · **Лицензия кода:** Apache-2.0 · **Корпус:** CC0-1.0
 
 > Аудио не загружается на сервер. Запись хранится зашифрованной в IndexedDB браузера, пока вы сами не скачаете ZIP. Пароль не восстанавливается. Автоматического STT, TTS и клонирования в веб-версии нет — они не имитируются.
@@ -73,11 +73,11 @@ README.txt
 
 ## Тестирование и ограничения
 
-См. [TESTING.md](TESTING.md). Проверено на Chromium с эмуляцией iPhone 13 / Pixel 7 и на desktop Chromium с синтетическим медиапотоком: создание хранилища, неверный пароль, шифрование at rest, ленивая расшифровка аудио, запись, отзыв согласия, ZIP и импорт в локальную Studio. Telegram Mini App проверен с mock SecureStorage и синтетическим микрофоном; реальный Telegram Desktop/iPhone/Android требует отдельной приёмки. Ed25519 verifier проверен на официальном тестовом initData Telegram. Это **не** замена тесту на реальном iPhone/Android; владелец должен пройти сценарий на своих устройствах.
+См. [TESTING.md](TESTING.md). Проверено на Chromium с эмуляцией iPhone 13 / Pixel 7 и на desktop Chromium с синтетическим медиапотоком: создание хранилища, неверный пароль, шифрование at rest, ленивая расшифровка аудио, запись, отзыв согласия, ZIP и импорт в локальную Studio. Telegram Mini App проверен с mock SecureStorage и синтетическим микрофоном; реальный Telegram Desktop/iPhone/Android требует отдельной приёмки. Ed25519 verifier проверен на синтетическом подписанном fixture без персональных данных. Это **не** замена тесту на реальном iPhone/Android; владелец должен пройти сценарий на своих устройствах.
 
 ## Скриншоты
 
-![Telegram Mini App](docs/assets/telegram-main.png)
+![Telegram Mini App — эмуляция WebApp](docs/assets/telegram-main.png)
 ![Telegram запись](docs/assets/telegram-review.png)
 ![Хранилище](docs/assets/vault.png)
 ![Главная](docs/assets/mobile-home.png)

@@ -13,6 +13,7 @@
       this.mode = "worklet";
       this.capturePath = "web-audio-pcm";
       this._timer = null;
+      this.frozen = false;
     }
 
     async start(deviceId) {
@@ -42,6 +43,7 @@
       this.source = this.ctx.createMediaStreamSource(this.stream);
       this.chunks = [];
       this.samples = 0;
+      this.frozen = false;
       this.mode = "worklet";
       this.capturePath = "web-audio-pcm";
       let workletReady = false;
@@ -127,23 +129,44 @@
       return out;
     }
 
-    async stop() {
-      if (!this.active) return null;
+    freeze() {
+      if (!this.active && !this.frozen) return;
       this.active = false;
       if (this._timer) clearInterval(this._timer);
-      if (this.mode === "worklet" && this.node?.port) {
-        this.node.port.postMessage({ command: "stop" });
-        await new Promise((resolve) => setTimeout(resolve, 90));
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 40));
+      try { this.stream?.getTracks().forEach((track) => track.stop()); } catch { /* ignore */ }
+      try {
+        if (this.mode === "scriptprocessor" && this.node) this.node.onaudioprocess = null;
+        this.node?.disconnect(); this.source?.disconnect();
+      } catch { /* ignore */ }
+      try { this.ctx?.close(); } catch { /* ignore */ }
+      this.analyser = null; this.source = null; this.node = null; this.stream = null; this.ctx = null;
+      this.frozen = true;
+    }
+
+    async stop() {
+      if (!this.active && !this.frozen) return null;
+      const capturePath = this.capturePath;
+      const mode = this.mode;
+      this.active = false;
+      if (this._timer) clearInterval(this._timer);
+      try {
+        if (!this.frozen) {
+          if (this.mode === "worklet" && this.node?.port) {
+            this.node.port.postMessage({ command: "stop" });
+            await new Promise((resolve) => setTimeout(resolve, 90));
+          } else {
+            await new Promise((resolve) => setTimeout(resolve, 40));
+          }
+        }
+        const sampleRate = this.sampleRate;
+        const duration = this.seconds;
+        const peaks = pcmPeaks(this.chunks, 320);
+        const quality = analyzePcm(this.chunks, sampleRate);
+        const blob = encodeWav(this.chunks, sampleRate);
+        return { blob, duration, sampleRate, peaks, quality, capturePath, mode };
+      } finally {
+        this.dispose();
       }
-      const sampleRate = this.sampleRate;
-      const duration = this.seconds;
-      const peaks = pcmPeaks(this.chunks, 320);
-      const quality = analyzePcm(this.chunks, sampleRate);
-      const blob = encodeWav(this.chunks, sampleRate);
-      this.dispose();
-      return { blob, duration, sampleRate, peaks, quality };
     }
 
     dispose() {

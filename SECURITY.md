@@ -21,7 +21,7 @@
 - Ключ шифрования — 32 случайных байта в Telegram SecureStorage (Bot API 9.0+, iOS Keychain / Android Keystore); в IndexedDB только AES-256-GCM шифротекст.
 - База отдельная для каждого Telegram user id: `luna-voice-tg-<id>`. Идентификатор — namespace, не ключ.
 - Password fallback: PBKDF2-SHA-256 (210k) + AES-256-GCM; пароль не сохраняется.
-- ZIP-импорт: лимиты 200 МБ/350 МБ/1000 файлов/200 записей/60 минут; проверка path traversal, STORE/DEFLATE, CRC, checksums, SHA-256 и PCM WAV; разрешения из ZIP не применяются.
+- ZIP-импорт: лимиты 200 МБ/350 МБ/1000 файлов/200 записей/60 минут; проверка path traversal, STORE/DEFLATE с потоковым cap, CRC, checksums, SHA-256 и PCM WAV; guest/revoked/чужой Telegram ID отклоняются, имя профиля должно совпадать, записи импортируются как черновики; разрешения из ZIP не применяются.
 - Автоматической отправки аудио в Telegram-чаты, CloudStorage или на сервер нет.
 
 ## Остаточные риски

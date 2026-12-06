@@ -34,10 +34,26 @@
     return new TextDecoder(flags & 0x0800 ? "utf-8" : "utf-8", { fatal: false }).decode(bytes);
   }
 
-  async function inflateRaw(bytes) {
+  async function inflateRaw(bytes, expectedSize) {
     if (typeof DecompressionStream !== "function") throw new Error("Распаковка ZIP не поддерживается браузером");
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-    return new Uint8Array(await new Response(stream).arrayBuffer());
+    const reader = stream.getReader();
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > expectedSize) {
+        try { await reader.cancel(); } catch { /* ignore */ }
+        throw new Error("ZIP распаковывается больше заявленного размера");
+      }
+      chunks.push(value);
+    }
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length; }
+    return out;
   }
 
   async function read(buffer) {
@@ -85,7 +101,7 @@
       const compressed = new Uint8Array(buffer, dataStart, compressedSize);
       let bytes;
       if (method === 0) bytes = compressed;
-      else bytes = await inflateRaw(compressed);
+      else bytes = await inflateRaw(compressed, uncompressedSize);
       if (bytes.length !== uncompressedSize) throw new Error("Размер файла в ZIP не совпал");
       if (crc32(bytes) !== crc) throw new Error("CRC файла в ZIP не совпал");
       out.set(name, bytes);
