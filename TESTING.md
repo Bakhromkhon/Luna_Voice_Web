@@ -18,6 +18,12 @@
 | Импорт: чужой checksum, path traversal, guest `"false"` | Python API, временная БД | ✅ |
 | 390×664: кнопка записи и таймер над нижней навигацией | Chromium, iPhone 13 viewport | ✅ |
 | Desktop layout | Chromium 1440×1000 | ✅ |
+| Telegram Mini App: onboarding, SecureStorage mock, запись, review, accept, reload без пароля | Chromium iPhone 13 + mock WebApp | ✅ |
+| Telegram Mini App: password fallback, неверный пароль, повторный вход | Chromium | ✅ |
+| Telegram initData Ed25519: официальный sample, tamper, expiry, wrong bot_id | Node | ✅ |
+| Telegram ZIP import в текущий профиль, checksums/SHA-256 | Chromium + mock WebApp | ✅ |
+| Telegram Mini App в реальном Telegram Desktop | Telegram.app | ⏳ требует проверки |
+| Telegram Mini App на реальном iPhone/Android | физическое устройство | ⏳ не проверено |
 | WebKit (Safari engine) загрузка/UI | Playwright WebKit | ⚠️ частично |
 | Реальный iPhone Safari | физическое устройство | ⏳ не проверено |
 | Реальный Android Chrome | физическое устройство | ⏳ не проверено |
@@ -25,6 +31,8 @@
 ## Важно
 
 - Playwright **эмулирует** iPhone/Pixel: viewport, user agent, touch. Это не физический телефон и не проверка микрофона/динамика реального устройства.
+- Telegram-тесты используют mock `Telegram.WebApp` и mock SecureStorage; они проверяют логику приложения, но не подпись реального initData и не Keychain/Keystore. Ed25519 verifier отдельно проверен на официальном sample Telegram.
+- Реальный Telegram Desktop/iPhone/Android нужно проверить владельцу через @LunaFlowAssistantBot.
 - Для записи использовался синтетический медиапоток, а не акустический микрофон. Он проверяет код записи, WAV, IndexedDB, шифрование и ZIP, но не качество реального тракта.
 - В WebKit синтетический медиапоток не дал сэмплов в тестовой среде; это ограничение эмуляции. UI и IndexedDB проверялись отдельно. Реальный Safari iOS требует проверки владельцем.
 - ZIP проверялся через `unzip`, manifest, `checksums.sha256` и SHA-256; импорт — через API локальной Studio, включая откат при ошибке.

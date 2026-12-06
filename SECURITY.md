@@ -14,6 +14,16 @@
 - **CSP.** `default-src 'self'`, без inline-скриптов, `object-src 'none'`, `base-uri 'none'`, `form-action 'none'`.
 - **Frame busting.** Приложение не работает во фрейме. GitHub Pages не позволяет задать `frame-ancestors`/`X-Frame-Options` заголовком, поэтому это ограничение компенсируется JavaScript-проверкой, а не заголовком.
 
+## Telegram Mini App
+
+- `initData` проверяется по Ed25519-подписи Telegram (публичный ключ, bot ID) и `auth_date`; `hash` не проверяется без сервера, BOT_TOKEN не попадает во frontend.
+- Это клиентская проверка запуска. Если появится серверное хранилище, доступ должен проверяться на сервере; клиентская проверка не является access control.
+- Ключ шифрования — 32 случайных байта в Telegram SecureStorage (Bot API 9.0+, iOS Keychain / Android Keystore); в IndexedDB только AES-256-GCM шифротекст.
+- База отдельная для каждого Telegram user id: `luna-voice-tg-<id>`. Идентификатор — namespace, не ключ.
+- Password fallback: PBKDF2-SHA-256 (210k) + AES-256-GCM; пароль не сохраняется.
+- ZIP-импорт: лимиты 200 МБ/350 МБ/1000 файлов/200 записей/60 минут; проверка path traversal, STORE/DEFLATE, CRC, checksums, SHA-256 и PCM WAV; разрешения из ZIP не применяются.
+- Автоматической отправки аудио в Telegram-чаты, CloudStorage или на сервер нет.
+
 ## Остаточные риски
 
 1. **Общий origin `*.github.io`.** Другая страница на том же `github.io`-домене теоретически может получить доступ к IndexedDB или к открытому окну студии. Шифрование защищает данные at rest, но не защищает от активного same-origin скрипта, пока хранилище разблокировано. Для чувствительных данных используйте отдельный GitHub-аккаунт/организацию или собственный домен с изолированным origin.
