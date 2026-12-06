@@ -143,6 +143,7 @@
         consent_version: profile.consentVersion || "web-consent-v1",
         consent: { ...profile.consent, granted_by: profile.name, relationship: profile.kind },
         adult_confirmed: !!profile.adultConfirmed,
+        telegram_user_id: profile.telegramUserId ? String(profile.telegramUserId) : null,
         revoked_at: profile.revokedAt || null,
       },
       takes: manifestTakes,

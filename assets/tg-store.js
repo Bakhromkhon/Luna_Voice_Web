@@ -160,6 +160,11 @@
       return txMany(db, [store], "readwrite", (s) => requestToPromise(s[store].delete(id)));
     }
 
+    function cacheAudio(id, blob) {
+      audioCache.set(id, blob);
+      while (audioCache.size > CACHE_LIMIT) audioCache.delete(audioCache.keys().next().value);
+    }
+
     async function putTake(take) {
       const { blob, ...meta } = take;
       if (!blob) return put("takes", meta);
@@ -169,7 +174,7 @@
         stores.takes.put(metaRecord);
         stores.audio.put({ id: take.id, enc: 1, iv: audio.iv, data: audio.data });
       });
-      audioCache.set(take.id, blob);
+      cacheAudio(take.id, blob);
     }
 
     async function getAudio(id) {
@@ -178,8 +183,7 @@
       if (!row) return null;
       const bytes = await decryptBytes(row.iv, row.data, key);
       const blob = new Blob([bytes], { type: "audio/wav" });
-      audioCache.set(id, blob);
-      if (audioCache.size > CACHE_LIMIT) audioCache.delete(audioCache.keys().next().value);
+      cacheAudio(id, blob);
       return blob;
     }
 

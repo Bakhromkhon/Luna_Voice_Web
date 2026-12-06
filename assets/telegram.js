@@ -759,7 +759,7 @@
   }
 
   function takeCard(take) {
-    return `<article class="take-card"><div class="between"><div class="grow"><div class="take-title">${esc(take.transcript || take.taskText || "Свободная речь")}</div><div class="take-sub"><span>${esc(MODES[take.mode]?.title || take.mode)}</span><span>·</span><span>${fmtClock(take.duration)}</span><span>·</span><span>${fmtDate(take.createdAt)}</span>${statusBadge(take)}</div></div></div><div class="player mt-8" data-player="${esc(take.id)}"></div><div class="take-actions">${take.status !== "accepted" ? `<button class="btn sm primary" data-action="accept-take" data-id="${take.id}">${icon("check")} Принять</button>` : ""}<button class="btn sm ghost" data-action="edit-transcript" data-id="${take.id}">${icon("edit")} Текст</button><button class="btn sm ghost" data-action="delete-take" data-id="${take.id}" aria-label="Удалить">${icon("trash")}</button></div></article>`;
+    return `<article class="take-card"><div class="between"><div class="grow"><div class="take-title">${esc(take.transcript || take.taskText || "Свободная речь")}</div><div class="take-sub"><span>${esc(MODES[take.mode]?.title || take.mode)}</span><span>·</span><span>${fmtClock(take.duration)}</span><span>·</span><span>${fmtDate(take.createdAt)}</span>${statusBadge(take)}</div></div></div><div class="player mt-8" data-player="${esc(take.id)}"></div><div class="take-actions">${take.status !== "accepted" ? `<button class="btn sm primary" data-action="accept-take" data-id="${esc(take.id)}">${icon("check")} Принять</button>` : ""}<button class="btn sm ghost" data-action="edit-transcript" data-id="${esc(take.id)}">${icon("edit")} Текст</button><button class="btn sm ghost" data-action="delete-take" data-id="${esc(take.id)}" aria-label="Удалить">${icon("trash")}</button></div></article>`;
   }
 
   function profileScreen() {
@@ -790,7 +790,7 @@
     const take = state.takes.find((t) => t.id === state.sheet.takeId);
     if (!take) return "";
     const needsTranscript = take.mode === "talk" || take.mode === "interview";
-    return sheetWrap("Запись готова", `${fmtClock(take.duration)} · ${take.sampleRate} Гц · PCM 16-bit`, `
+    return sheetWrap("Запись готова", `${fmtClock(take.duration)} · ${esc(take.sampleRate)} Гц · PCM 16-bit`, `
       <div class="player" data-player="${esc(take.id)}"></div>
       <div class="quality ${qualityClass(take)} mt-12"><b>${esc(take.quality?.title || "Качество не оценено")}</b><span>${esc(take.quality?.message || "Запись сохранена локально.")}</span></div>
       ${needsTranscript ? `<div class="field"><label for="review-transcript">Расшифровка вручную (необязательно)</label><textarea class="input" id="review-transcript" rows="4" placeholder="Автоматического STT нет. Без подтверждённого текста запись останется черновиком.">${esc(take.transcript || "")}</textarea><label class="check mt-8"><input type="checkbox" id="review-confirm" ${take.transcriptConfirmed ? "checked" : ""}><span><b>Текст подтверждён</b><small>Проверьте каждое слово вручную.</small></span></label></div>` : `<div class="notice mt-12">${icon("info")}<div>Текст задания известен. Запись можно принять.</div></div>`}
@@ -824,7 +824,7 @@
     return sheetWrap("Текст записи", "Подтверждённый текст нужен для датасета.", `
       <div class="field"><label for="transcript-edit">Расшифровка</label><textarea class="input" id="transcript-edit" rows="5">${esc(take.transcript || "")}</textarea><label class="check mt-8"><input type="checkbox" id="transcript-edit-confirm" ${take.transcriptConfirmed ? "checked" : ""}><span><b>Текст подтверждён</b><small>Проверьте каждое слово.</small></span></label></div>
       <div class="notice mt-12">${icon("info")}<div>Задание: «${esc(take.taskText || "без текста")}».</div></div>
-      <div class="sheet-actions"><button class="btn ghost" data-action="close-sheet">Отмена</button><button class="btn primary" data-action="save-transcript" data-id="${take.id}">Сохранить</button></div>`);
+      <div class="sheet-actions"><button class="btn ghost" data-action="close-sheet">Отмена</button><button class="btn primary" data-action="save-transcript" data-id="${esc(take.id)}">Сохранить</button></div>`);
   }
 
   function openSheet(sheet) {
@@ -1164,7 +1164,7 @@
     if (!file) return;
     if (!state.profile) { notify("Сначала создайте профиль", "warn"); return; }
     if (!processingAllowed()) { notify("Согласие отозвано: импорт заблокирован", "warn"); return; }
-    if (file.size > 200 * 1024 * 1024) { notify("ZIP больше 200 МБ", "err"); return; }
+    if (file.size > 100 * 1024 * 1024) { notify("ZIP больше 100 МБ; разделите записи", "err"); return; }
     if (!file.name.toLowerCase().endsWith(".zip")) { notify("Нужен ZIP-пакет", "warn"); return; }
     setBusy(true, "Проверяю ZIP…");
     const importedIds = [];
@@ -1553,8 +1553,8 @@
   /* --------------------------------- boot ---------------------------------- */
 
   async function boot() {
-    if (window.top !== window.self) {
-      document.body.innerHTML = '<div class="fallback">LUNA Voice не открывается во фрейме. Откройте Mini App напрямую.</div>';
+    if (window.top !== window.self && !tg?.initData) {
+      document.body.innerHTML = '<div class="fallback">LUNA Voice не открывается во фрейме. Откройте Mini App через Telegram.</div>';
       return;
     }
     if (!tg || !tg.initData) { renderBrowserFallback(); return; }
