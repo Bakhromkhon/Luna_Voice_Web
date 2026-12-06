@@ -72,7 +72,7 @@ README.txt
 
 ![Хранилище](docs/assets/vault.png)
 ![Главная](docs/assets/mobile-home.png)
-![Запись](docs/assets/mobile-review.png)
+![Проверка записи](docs/assets/mobile-review.png)
 ![Интервью](docs/assets/android-interview.png)
 ![Экспорт](docs/assets/android-export.png)
 ![Desktop](docs/assets/desktop-home.png)

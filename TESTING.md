@@ -16,6 +16,7 @@
 | Экспорт ZIP, manifest, checksums, SHA-256 | Chromium + `unzip -t` + `shasum -c` | ✅ |
 | Импорт ZIP в локальную Studio | Python API, временная БД | ✅ |
 | Импорт: чужой checksum, path traversal, guest `"false"` | Python API, временная БД | ✅ |
+| 390×664: кнопка записи и таймер над нижней навигацией | Chromium, iPhone 13 viewport | ✅ |
 | Desktop layout | Chromium 1440×1000 | ✅ |
 | WebKit (Safari engine) загрузка/UI | Playwright WebKit | ⚠️ частично |
 | Реальный iPhone Safari | физическое устройство | ⏳ не проверено |
