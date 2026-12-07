@@ -1,0 +1,40 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "luna-voice-r043",
+  "main": "worker/index.mjs",
+  "compatibility_date": "2026-03-10",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "html_handling": "none",
+    "run_worker_first": true
+  },
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    "APP_ORIGIN": "https://voice.invalid",
+    "BOT_ID": "0",
+    "TELEGRAM_PUBLIC_KEY_HEX": "e7bf03a2fa4602af4580703d88dda5bb59f32ed8b02a56c187fe7d34caed242d",
+    "CLOUD_ACCESS_MODE": "pilot",
+    "PILOT_ALLOWLIST": "",
+    "STT_ENABLED": "false"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "luna-voice-r043",
+      "database_id": "REPLACE_WITH_D1_ID",
+      "migrations_dir": "worker/migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "AUDIO",
+      "bucket_name": "luna-voice-r043-audio",
+      "preview_bucket_name": "luna-voice-r043-audio-preview"
+    }
+  ]
+}

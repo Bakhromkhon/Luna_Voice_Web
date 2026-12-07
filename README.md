@@ -1,13 +1,13 @@
 # LUNA Voice Web
 
-**Открытая студия записи голоса в браузере.** Запись с микрофона, локальные профили, подготовленные тексты, интервью, свободная речь и ZIP-пакет для переноса в локальную LUNA Voice Studio. Локальная библиотека шифруется паролем пользователя.
+**Открытая студия записи голоса в браузере.** Запись с микрофона, локальные профили, подготовленные тексты, интервью, свободная речь и ZIP-пакет для переноса в локальную LUNA Voice Studio. Локальная библиотека шифруется ключом устройства; в Telegram — SecureStorage или device key, без пароля при обычном входе.
 
 **Live:** https://bakhromkhon.github.io/Luna_Voice_Web/
 **Telegram Mini App:** https://bakhromkhon.github.io/Luna_Voice_Web/telegram.html
 **Бот:** [@LunaFlowAssistantBot](https://t.me/LunaFlowAssistantBot)
 **Версия:** R03 · **Лицензия кода:** Apache-2.0 · **Корпус:** CC0-1.0
 
-> Аудио не загружается на сервер. Запись хранится зашифрованной в IndexedDB браузера, пока вы сами не скачаете ZIP. Пароль не восстанавливается. Автоматического STT, TTS и клонирования в веб-версии нет — они не имитируются.
+> Аудио не загружается на сервер без отдельного разрешения. Запись хранится зашифрованной в IndexedDB; облачная копия — только по consent, с шифрованием в браузере. Восстановление — одноразовый код, не Telegram ID. Автоматического TTS и клонирования в веб-версии нет — они не имитируются.
 
 ---
 
@@ -33,7 +33,7 @@
 - серверной части, аккаунтов, аналитики и облачных API;
 - автоматической расшифровки: текст вводится вручную и подтверждается;
 - TTS, клонирования и обучения;
-- восстановления пароля: если пароль забыт, локальные данные расшифровать нельзя;
+- восстановления без recovery-кода: Telegram ID не является ключом; потеря device key и recovery-кода означает потерю доступа;
 - гарантии сохранности браузерного хранилища. Safari/Chrome могут очистить IndexedDB; ZIP — единственная надёжная копия;
 - слияния профилей при повторном импорте: каждый ZIP создаёт новый профиль, дубли по SHA-256 пропускаются;
 - потоковой сборки ZIP: пакет ограничен 100 МБ и собирается в памяти, на слабом телефоне большой экспорт может не собраться;
@@ -49,18 +49,22 @@ python3 -m http.server 8768 --bind 127.0.0.1
 
 Нужен HTTPS или localhost для `getUserMedia`, IndexedDB, `crypto.subtle`. GitHub Pages даёт HTTPS.
 
-### R04.2 — локальный кандидат, не production
+### R04.3 — локальный release candidate, не production
 
-В ветке кандидата есть отдельный Worker-compatible API и локальный SQLite/file-storage harness.
-Он работает только с одноразовыми синтетическими Telegram-идентичностями; реальные Telegram,
-Cloudflare bindings и пользовательские данные для проверки не нужны.
+В ветке кандидата есть Worker-compatible API, локальный SQLite/file-storage harness и
+Cloudflare-совместимая deploy-конфигурация. Он работает с одноразовыми синтетическими
+Telegram-идентичностями; реальные Telegram, Cloudflare bindings и пользовательские данные для
+основных тестов не нужны. Отдельный local Workerd smoke использует тестовые D1/R2.
+
 В `?local=1` smoke UI микрофон, импорт/экспорт и передача аудио отключены; синтетический WAV
-подаётся только API-тестам.
+подаётся только API-тестам. Локальный vault создаётся без пароля на device-bound CryptoKey;
+recovery-код показывается один раз.
 
 ```sh
 cd "LUNA Voice Web"
 LUNA_LOCAL_SYNTHETIC=1 node --experimental-sqlite worker/local-server.mjs
 # http://127.0.0.1:8768/telegram.html?local=1
+node --test tests/*.test.js tests/*.test.mjs
 ```
 
 Для временного тестового каталога задайте `LUNA_LOCAL_DATA_DIR` вне Git-репозитория.
@@ -68,10 +72,13 @@ LUNA_LOCAL_SYNTHETIC=1 node --experimental-sqlite worker/local-server.mjs
 `~/Library/Application Support/LUNA Voice Web Local` с правами `0700`/`0600`.
 Локальный сервер привязан только к `127.0.0.1`; остановите его через `Ctrl+C`.
 
-R04.2 не развёрнут и не включён в опубликованный Mini App. Локальный вход синтетический.
-Cloud STT по умолчанию выключен; тесты используют только mock Workers AI. См.
-[R04 design](docs/R04_AUTH_STORAGE_DESIGN.md) и
-[R04.2 release gates](docs/R04_2_LOCAL_CANDIDATE.md).
+R04.3 не развёрнут и не включён в опубликованный Mini App. Локальный вход синтетический.
+Cloud STT по умолчанию выключен; тесты используют только mock Workers AI. Cloud provisioning — только
+после approval gate. См.
+[release candidate](docs/R04_3_RELEASE_CANDIDATE.md),
+[deploy](docs/R04_3_DEPLOY.md),
+[billing access](docs/R04_3_BILLING_ACCESS.md) и
+[R04 design](docs/R04_AUTH_STORAGE_DESIGN.md).
 
 ## ZIP-пакет
 
@@ -88,8 +95,8 @@ README.txt
 
 Подробно: [PRIVACY.md](PRIVACY.md).
 
-- Аудио остаётся на устройстве; нет загрузки на сервер; локальные данные шифруются паролем.
-- Пароль не хранится и не восстанавливается. Общий origin `github.io` и активный same-origin скрипт остаются остаточным риском — см. [SECURITY.md](SECURITY.md).
+- Аудио остаётся на устройстве; облачная копия — только по отдельному consent. Ключ устройства не сводится к Telegram ID; recovery-код — одноразовый секрет.
+- Общий origin `github.io` и активный same-origin скрипт остаются остаточным риском — см. [SECURITY.md](SECURITY.md).
 - GitHub Pages отдаёт только статические файлы; GitHub видит запрос страницы, но не аудио.
 - Согласие на запись не означает согласие на клонирование, обучение, публикацию или коммерцию.
 - Не записывайте голос третьего лица без его участия и согласия.
@@ -97,7 +104,7 @@ README.txt
 
 ## Тестирование и ограничения
 
-См. [TESTING.md](TESTING.md). Проверено на Chromium с эмуляцией iPhone 13 / Pixel 7 и на desktop Chromium с синтетическим медиапотоком: создание хранилища, неверный пароль, шифрование at rest, ленивая расшифровка аудио, запись, отзыв согласия, ZIP и импорт в локальную Studio. Telegram Mini App проверен с mock SecureStorage и синтетическим микрофоном; реальный Telegram Desktop/iPhone/Android требует отдельной приёмки. Ed25519 verifier проверен на синтетическом подписанном fixture без персональных данных. Это **не** замена тесту на реальном iPhone/Android; владелец должен пройти сценарий на своих устройствах.
+См. [TESTING.md](TESTING.md). Проверено на Chromium с эмуляцией iPhone 13 / Pixel 7 и на desktop Chromium с синтетическим медиапотоком: passwordless-хранилище на device CryptoKey, recovery-код, reload без пароля, background lock, шифрование at rest, ленивая расшифровка аудио, запись, отзыв согласия, ZIP и импорт в локальную Studio. R04.3 дополнительно проверен 43 Node tests, fault injection для lease/journal/reconcile и локальным Workerd + D1/R2 smoke. Telegram Mini App проверен с mock SecureStorage и синтетическим микрофоном; реальный Telegram Desktop/iPhone/Android требует отдельной приёмки. Ed25519 verifier проверен на синтетическом подписанном fixture без персональных данных. Это **не** замена тесту на реальном iPhone/Android; владелец должен пройти сценарий на своих устройствах.
 
 ## Скриншоты
 

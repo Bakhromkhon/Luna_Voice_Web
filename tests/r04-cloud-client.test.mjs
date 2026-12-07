@@ -109,6 +109,8 @@ test("cloud ciphertext authentication binds audio/profile to type, account, and 
     }
     if (path === "/api/cloud/audio" && options.method === "POST") {
       audioEnvelope = new Uint8Array(options.body);
+      assert.match(options.headers["X-Luna-Content-SHA256"], /^[0-9a-f]{64}$/);
+      assert.equal(options.headers["Idempotency-Key"], takeId);
       return Response.json(
         { audio: { id: "33333333-3333-4333-8333-333333333333" } },
         { status: 201, headers: { "X-Luna-Account-ID": accountId } },

@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, mkdir, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { startLocalServer } from "../worker/local-server.mjs";
+import { accountPrefix } from "../worker/limits.mjs";
 
 const BACKUP_VERSION = "cloud-backup-v1";
 const STT_VERSION = "cloud-stt-v1";
@@ -105,6 +107,28 @@ async function grantConsent(account, purpose, version) {
   });
 }
 
+async function restart(options = {}) {
+  if (app) await app.close();
+  app = await startLocalServer({
+    dataDir,
+    port: 0,
+    syntheticIdentity: true,
+    logRequests: false,
+    ...options,
+  });
+}
+
+function uploadAudio(account, envelope, idempotencyKey) {
+  const headers = { "Content-Type": ENCRYPTED_TYPE };
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+  return api(account, "/api/cloud/audio", {
+    method: "POST",
+    csrf: true,
+    headers,
+    body: envelope,
+  });
+}
+
 beforeEach(async () => {
   dataDir = await mkdtemp(join(tmpdir(), "luna-r04-api-"));
   app = await startLocalServer({
@@ -180,8 +204,10 @@ test("local synthetic identity exchanges for a server session; API stays loopbac
 
   const page = await fetch(`${app.origin}/telegram.html?local=1`);
   assert.equal(page.status, 200);
-  assert.match(page.headers.get("Content-Security-Policy"), /frame-ancestors 'none'/);
-  assert.equal(page.headers.get("X-Frame-Options"), "DENY");
+  assert.match(page.headers.get("Content-Security-Policy"), /frame-ancestors 'self' https:\/\/web\.telegram\.org/);
+  assert.equal(page.headers.get("X-Frame-Options"), null);
+  const indexPage = await fetch(`${app.origin}/`);
+  assert.equal(indexPage.headers.get("X-Frame-Options"), "DENY");
   assert.equal((await fetch(`${app.origin}/worker/schema.sql`)).status, 404);
   assert.equal((await fetch(`${app.origin}/tests/r04-local-api.test.mjs`)).status, 404);
 });
@@ -398,7 +424,7 @@ test("cloud STT is separately consented, WAV-bounded, non-persistent, and mock-t
   assert.equal(calls, 0);
 
   let firstResult;
-  for (let index = 0; index < 20; index += 1) {
+  for (let index = 0; index < 10; index += 1) {
     const response = await api(account, "/api/cloud/stt", {
       method: "POST",
       csrf: true,
@@ -407,6 +433,17 @@ test("cloud STT is separately consented, WAV-bounded, non-persistent, and mock-t
     });
     assert.equal(response.status, 200);
     if (index === 0) firstResult = await response.json();
+  }
+  const second = await login(2);
+  assert.equal((await grantConsent(second, "cloud_stt", STT_VERSION)).status, 200);
+  for (let index = 0; index < 10; index += 1) {
+    const response = await api(second, "/api/cloud/stt", {
+      method: "POST",
+      csrf: true,
+      headers: { "Content-Type": "audio/wav" },
+      body: wav,
+    });
+    assert.equal(response.status, 200);
   }
   assert.equal(firstResult.text, "Синтетическая тестовая фраза");
   assert.equal(firstResult.confirmed, false);
@@ -485,6 +522,22 @@ test("per-account byte and object quotas reject writes before storing ciphertext
   assert.equal((await countQuota.json()).quota.objects, 200);
 });
 
+test("an encrypted profile up to the 8 MiB candidate limit is accepted", async () => {
+  const owner = await login();
+  assert.equal((await grantConsent(owner, "cloud_backup", BACKUP_VERSION)).status, 200);
+  const profile = await encryptPayload(new Uint8Array(2 * 1024 * 1024));
+  const response = await api(owner, "/api/cloud/profile", {
+    method: "PUT",
+    csrf: true,
+    headers: { "Content-Type": ENCRYPTED_TYPE },
+    body: profile.envelope,
+  });
+  assert.equal(response.status, 204);
+  const read = await api(owner, "/api/cloud/profile");
+  assert.equal(read.status, 200);
+  assert.equal((await read.arrayBuffer()).byteLength, profile.envelope.byteLength);
+});
+
 test("bulk deletion removes encrypted profile and audio even after backup consent is revoked", async () => {
   const owner = await login();
   assert.equal((await grantConsent(owner, "cloud_backup", BACKUP_VERSION)).status, 200);
@@ -539,11 +592,16 @@ test("SQLite data and local object files are private and no local data is writte
   assert.equal(directoryInfo.mode & 0o777, 0o700);
   const dbInfo = await stat(join(dataDir, "local.sqlite"));
   assert.equal(dbInfo.mode & 0o777, 0o600);
-  const objectNames = await readdir(join(dataDir, "objects"));
-  assert.equal(objectNames.length, 1);
-  assert.match(objectNames[0], /^[0-9a-f-]{36}$/i);
-  assert.equal(objectNames[0].includes(account.session.user_id), false);
-  const objectInfo = await stat(join(dataDir, "objects", objectNames[0]));
+  const objectEntries = await readdir(join(dataDir, "objects"), {
+    recursive: true,
+    withFileTypes: true,
+  });
+  const objectFiles = objectEntries.filter((entry) => entry.isFile());
+  assert.equal(objectFiles.length, 1);
+  const objectPath = join(objectFiles[0].parentPath, objectFiles[0].name);
+  assert.match(objectPath, /\/acct\/[0-9a-f]{32}\/[0-9a-f-]{36}$/i);
+  assert.equal(objectPath.includes(account.session.user_id), false);
+  const objectInfo = await stat(objectPath);
   assert.equal(objectInfo.mode & 0o777, 0o600);
 
   const database = new DatabaseSync(join(dataDir, "local.sqlite"), { readOnly: true });
@@ -552,6 +610,408 @@ test("SQLite data and local object files are private and no local data is writte
   ).get(account.session.user_id).count;
   assert.equal(Number(eventCount), 1);
   database.close();
+});
+
+test("per-account serialization rejects an overlapping writer and an idempotent retry reuses the object", async () => {
+  const owner = await login();
+  assert.equal((await grantConsent(owner, "cloud_backup", BACKUP_VERSION)).status, 200);
+  const { envelope } = await encryptPayload(makeWav());
+
+  const first = await uploadAudio(owner, envelope, "repeat-key-0001");
+  assert.equal(first.status, 201);
+  const firstBody = await first.json();
+  const second = await uploadAudio(owner, envelope, "repeat-key-0001");
+  assert.equal(second.status, 200);
+  const secondBody = await second.json();
+  assert.equal(secondBody.audio.id, firstBody.audio.id);
+  assert.equal(secondBody.idempotent, true);
+  assert.equal((await (await api(owner, "/api/cloud/audio")).json()).audio.length, 1);
+
+  app.faults.delayNextPutMs = 400;
+  const [left, right] = await Promise.all([
+    uploadAudio(owner, envelope, "parallel-key-0001"),
+    uploadAudio(owner, envelope, "parallel-key-0002"),
+  ]);
+  const statuses = [left.status, right.status].sort((a, b) => a - b);
+  assert.deepEqual(statuses, [201, 409]);
+  const rejected = left.status === 409 ? left : right;
+  const rejectedBody = await rejected.json();
+  assert.equal(rejectedBody.error.code, "account_busy");
+  const retry = await uploadAudio(
+    owner,
+    envelope,
+    left.status === 409 ? "parallel-key-0001" : "parallel-key-0002",
+  );
+  assert.equal(retry.status, 201);
+  assert.equal((await (await api(owner, "/api/cloud/audio")).json()).audio.length, 3);
+});
+
+test("an idempotency key cannot silently reuse a different ciphertext", async () => {
+  const owner = await login();
+  assert.equal((await grantConsent(owner, "cloud_backup", BACKUP_VERSION)).status, 200);
+  const first = await encryptPayload(makeWav());
+  const second = await encryptPayload(makeWav(0.5));
+  const upload = await uploadAudio(owner, first.envelope, "content-key-0001");
+  assert.equal(upload.status, 201);
+  const conflict = await api(owner, "/api/cloud/audio", {
+    method: "POST",
+    csrf: true,
+    headers: {
+      "Content-Type": ENCRYPTED_TYPE,
+      "Idempotency-Key": "content-key-0001",
+      "X-Luna-Content-SHA256": createHash("sha256").update(second.envelope).digest("hex"),
+    },
+    body: second.envelope,
+  });
+  assert.equal(conflict.status, 409);
+  assert.equal((await conflict.json()).error.code, "idempotency_conflict");
+  assert.equal((await (await api(owner, "/api/cloud/audio")).json()).audio.length, 1);
+});
+
+test("a failed D1 commit leaves a recoverable journal entry; reconcile removes the orphan object", async () => {
+  const owner = await login();
+  assert.equal((await grantConsent(owner, "cloud_backup", BACKUP_VERSION)).status, 200);
+  const { envelope } = await encryptPayload(makeWav());
+
+  app.faults.failNextBatch = true;
+  app.faults.failNextDelete = true;
+  const failed = await uploadAudio(owner, envelope, "fault-key-0001");
+  assert.equal(failed.status, 503);
+
+  const database = new DatabaseSync(join(dataDir, "local.sqlite"));
+  const operation = database.prepare(
+    "SELECT object_key, state FROM cloud_operations ORDER BY created_at DESC LIMIT 1",
+  ).get();
+  assert.equal(operation.state, "failed");
+  const objectPath = join(dataDir, "objects", operation.object_key);
+  assert.equal((await stat(objectPath)).isFile(), true);
+  assert.equal(database.prepare("SELECT COUNT(*) AS count FROM cloud_audio").get().count, 0);
+  database.prepare("UPDATE cloud_operations SET created_at = ? WHERE object_key = ?")
+    .run(Math.floor(Date.now() / 1000) - 700, operation.object_key);
+  database.close();
+
+  const reconciled = await api(owner, "/api/cloud/reconcile", { method: "POST", csrf: true });
+  assert.equal(reconciled.status, 200);
+  assert.ok((await reconciled.json()).repaired >= 1);
+  await assert.rejects(stat(objectPath), { code: "ENOENT" });
+  assert.deepEqual(await readdir(join(dataDir, "objects")), []);
+
+  const retry = await uploadAudio(owner, envelope, "fault-key-0001");
+  assert.equal(retry.status, 201);
+  assert.equal((await (await api(owner, "/api/cloud/audio")).json()).audio.length, 1);
+});
+
+test("interrupted bulk deletion blocks writes and is completed by reconcile", async () => {
+  const owner = await login();
+  assert.equal((await grantConsent(owner, "cloud_backup", BACKUP_VERSION)).status, 200);
+  const { envelope } = await encryptPayload(makeWav());
+  assert.equal((await uploadAudio(owner, envelope, "bulk-key-0001")).status, 201);
+  assert.equal((await uploadAudio(owner, envelope, "bulk-key-0002")).status, 201);
+
+  app.faults.failNextDelete = true;
+  const interrupted = await api(owner, "/api/cloud/library", { method: "DELETE", csrf: true });
+  assert.equal(interrupted.status, 503);
+
+  const database = new DatabaseSync(join(dataDir, "local.sqlite"));
+  assert.equal(
+    database.prepare("SELECT purge_status FROM cloud_account_state WHERE telegram_user_id = ?")
+      .get(owner.session.user_id).purge_status,
+    "purging",
+  );
+  database.close();
+
+  const blocked = await uploadAudio(owner, envelope, "bulk-key-0003");
+  assert.equal(blocked.status, 409);
+  assert.equal((await blocked.json()).error.code, "reconcile_required");
+
+  const reconciled = await api(owner, "/api/cloud/reconcile", { method: "POST", csrf: true });
+  assert.equal(reconciled.status, 200);
+  assert.ok((await reconciled.json()).purged >= 1);
+  assert.equal((await (await api(owner, "/api/cloud/audio")).json()).audio.length, 0);
+  assert.deepEqual(await readdir(join(dataDir, "objects")), []);
+});
+
+test("revoking backup consent during an upload aborts the commit and removes the object", async () => {
+  const owner = await login();
+  assert.equal((await grantConsent(owner, "cloud_backup", BACKUP_VERSION)).status, 200);
+  const { envelope } = await encryptPayload(makeWav());
+
+  app.faults.delayNextPutMs = 500;
+  const pending = uploadAudio(owner, envelope, "revoke-race-0001");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const revoked = await api(owner, "/api/cloud/consent", {
+    method: "PUT",
+    csrf: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      purpose: "cloud_backup",
+      enabled: false,
+      version: BACKUP_VERSION,
+    }),
+  });
+  assert.equal(revoked.status, 200);
+  assert.equal((await pending).status, 409);
+  assert.equal((await (await api(owner, "/api/cloud/audio")).json()).audio.length, 0);
+  assert.deepEqual(await readdir(join(dataDir, "objects")), []);
+});
+
+test("global storage caps stop the whole application, not only one account", async () => {
+  await restart({ cloudLimits: { CLOUD_GLOBAL_BYTES: "1000" } });
+  const owner = await login();
+  assert.equal((await grantConsent(owner, "cloud_backup", BACKUP_VERSION)).status, 200);
+  const { envelope } = await encryptPayload(makeWav());
+  const upload = await uploadAudio(owner, envelope, "global-cap-0001");
+  assert.equal(upload.status, 413);
+  assert.equal((await upload.json()).error.code, "global_quota_exceeded");
+  assert.deepEqual(await readdir(join(dataDir, "objects")), []);
+});
+
+test("daily operation quotas fail closed after the configured budget but deletion and revoke stay available", async () => {
+  await restart({ cloudLimits: { CLOUD_DAILY_OPERATIONS: "1" } });
+  const owner = await login();
+  assert.equal((await grantConsent(owner, "cloud_backup", BACKUP_VERSION)).status, 200);
+  const { envelope } = await encryptPayload(makeWav());
+  assert.equal((await uploadAudio(owner, envelope, "quota-key-0001")).status, 201);
+  const deletion = await api(owner, "/api/cloud/library", { method: "DELETE", csrf: true });
+  assert.equal(deletion.status, 200);
+  const blockedUpload = await uploadAudio(owner, envelope, "quota-key-0002");
+  assert.equal(blockedUpload.status, 429);
+  assert.equal((await blockedUpload.json()).error.code, "operation_quota_exceeded");
+  const profile = await encryptPayload(new TextEncoder().encode(JSON.stringify({ v: 1, entries: [] })));
+  const blockedProfile = await api(owner, "/api/cloud/profile", {
+    method: "PUT",
+    csrf: true,
+    headers: { "Content-Type": ENCRYPTED_TYPE },
+    body: profile.envelope,
+  });
+  assert.equal(blockedProfile.status, 429);
+  assert.equal((await blockedProfile.json()).error.code, "operation_quota_exceeded");
+  const revoke = await api(owner, "/api/cloud/consent", {
+    method: "PUT",
+    csrf: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      purpose: "cloud_backup",
+      enabled: false,
+      version: BACKUP_VERSION,
+    }),
+  });
+  assert.equal(revoke.status, 200);
+});
+
+test("per-account operation quotas stop one account exhausting the global budget", async () => {
+  await restart({ cloudLimits: { CLOUD_USER_DAILY_OPERATIONS: "1" } });
+  const owner = await login();
+  assert.equal((await grantConsent(owner, "cloud_backup", BACKUP_VERSION)).status, 200);
+  const { envelope } = await encryptPayload(makeWav());
+  assert.equal((await uploadAudio(owner, envelope, "user-quota-0001")).status, 201);
+  const blocked = await uploadAudio(owner, envelope, "user-quota-0002");
+  assert.equal(blocked.status, 429);
+  assert.equal((await blocked.json()).error.code, "operation_quota_exceeded");
+});
+
+test("per-account request rate limits return 429 with a retry hint", async () => {
+  await restart({ cloudLimits: { CLOUD_ACCOUNT_RPM: "3" } });
+  const owner = await login();
+  assert.equal((await grantConsent(owner, "cloud_backup", BACKUP_VERSION)).status, 200);
+  assert.equal((await api(owner, "/api/cloud/quota")).status, 200);
+  assert.equal((await api(owner, "/api/cloud/audio")).status, 200);
+  const blocked = await api(owner, "/api/cloud/export");
+  assert.equal(blocked.status, 429);
+  assert.equal((await blocked.json()).error.code, "rate_limited");
+  assert.equal(blocked.headers.get("Retry-After"), "60");
+});
+
+test("pilot mode denies accounts outside the owner allowlist, including pre-existing accounts", async () => {
+  const allowed = await login(1);
+  const denied = await login(2);
+  assert.equal((await api(allowed, "/api/cloud/audio")).status, 200);
+  assert.equal((await api(denied, "/api/cloud/audio")).status, 200);
+  await restart({
+    cloudAccessMode: "pilot",
+    pilotAllowlist: allowed.session.user_id,
+  });
+  assert.equal((await api(allowed, "/api/cloud/audio")).status, 200);
+  const deniedAfter = await login(2);
+  const blocked = await api(deniedAfter, "/api/cloud/audio");
+  assert.equal(blocked.status, 403);
+  assert.equal((await blocked.json()).error.code, "pilot_not_allowed");
+  const erase = await api(deniedAfter, "/api/cloud/library", { method: "DELETE", csrf: true });
+  assert.equal(erase.status, 200);
+  const revoke = await api(deniedAfter, "/api/cloud/consent", {
+    method: "PUT",
+    csrf: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      purpose: "cloud_backup",
+      enabled: false,
+      version: BACKUP_VERSION,
+    }),
+  });
+  assert.equal(revoke.status, 200);
+});
+
+test("new-account limits stop signup growth even when the rate limiter is open", async () => {
+  await restart({ cloudLimits: { CLOUD_DAILY_NEW_ACCOUNTS: "1" } });
+  const first = await login(1);
+  assert.equal((await api(first, "/api/cloud/audio")).status, 200);
+  const second = await login(2);
+  const blocked = await api(second, "/api/cloud/audio");
+  assert.equal(blocked.status, 429);
+  assert.equal((await blocked.json()).error.code, "account_limit");
+});
+
+test("deep reconciliation removes an old unindexed object but leaves fresh writes alone", async () => {
+  const owner = await login();
+  assert.equal((await grantConsent(owner, "cloud_backup", BACKUP_VERSION)).status, 200);
+  const prefix = await accountPrefix(owner.session.user_id);
+  const orphanKey = `acct/${prefix}/${crypto.randomUUID()}`;
+  const orphanPath = join(dataDir, "objects", orphanKey);
+  await mkdir(join(dataDir, "objects", "acct", prefix), { recursive: true });
+  await writeFile(orphanPath, crypto.getRandomValues(new Uint8Array(64)));
+  const old = new Date(Date.now() - 7200_000);
+  await utimes(orphanPath, old, old);
+
+  const reconciled = await api(owner, "/api/cloud/reconcile?deep=1", {
+    method: "POST",
+    csrf: true,
+  });
+  assert.equal(reconciled.status, 200);
+  assert.equal((await reconciled.json()).orphans, 1);
+  await assert.rejects(stat(orphanPath), { code: "ENOENT" });
+});
+
+test("a failed profile commit is journaled and reconcile leaves the previous profile readable", async () => {
+  const owner = await login();
+  assert.equal((await grantConsent(owner, "cloud_backup", BACKUP_VERSION)).status, 200);
+  const baseline = await encryptPayload(
+    new TextEncoder().encode(JSON.stringify({ v: 1, entries: [{ take: "baseline" }] })),
+  );
+  assert.equal((await api(owner, "/api/cloud/profile", {
+    method: "PUT",
+    csrf: true,
+    headers: { "Content-Type": ENCRYPTED_TYPE },
+    body: baseline.envelope,
+  })).status, 204);
+  const profile = await encryptPayload(
+    new TextEncoder().encode(JSON.stringify({ v: 1, entries: [] })),
+  );
+  app.faults.failNextBatch = true;
+  app.faults.failNextDelete = true;
+  const failed = await api(owner, "/api/cloud/profile", {
+    method: "PUT",
+    csrf: true,
+    headers: { "Content-Type": ENCRYPTED_TYPE },
+    body: profile.envelope,
+  });
+  assert.equal(failed.status, 503);
+
+  const database = new DatabaseSync(join(dataDir, "local.sqlite"));
+  const operation = database.prepare(
+    "SELECT id, object_key, old_object_key, state FROM cloud_operations " +
+      "WHERE kind = 'profile_put' AND state = 'failed' ORDER BY created_at DESC LIMIT 1",
+  ).get();
+  assert.equal(operation.state, "failed");
+  assert.equal((await stat(join(dataDir, "objects", operation.object_key))).isFile(), true);
+  assert.equal((await stat(join(dataDir, "objects", operation.old_object_key))).isFile(), true);
+  database.prepare("UPDATE cloud_operations SET created_at = ? WHERE id = ?")
+    .run(Math.floor(Date.now() / 1000) - 700, operation.id);
+  database.close();
+
+  const reconciled = await api(owner, "/api/cloud/reconcile", { method: "POST", csrf: true });
+  assert.equal(reconciled.status, 200);
+  await assert.rejects(stat(join(dataDir, "objects", operation.object_key)), { code: "ENOENT" });
+  assert.equal((await stat(join(dataDir, "objects", operation.old_object_key))).isFile(), true);
+  const stillReadable = await api(owner, "/api/cloud/profile");
+  assert.equal(stillReadable.status, 200);
+  assert.deepEqual(
+    new Uint8Array(await stillReadable.arrayBuffer()),
+    baseline.envelope,
+  );
+
+  const retry = await api(owner, "/api/cloud/profile", {
+    method: "PUT",
+    csrf: true,
+    headers: { "Content-Type": ENCRYPTED_TYPE },
+    body: profile.envelope,
+  });
+  assert.equal(retry.status, 204);
+  assert.equal((await api(owner, "/api/cloud/profile")).status, 200);
+});
+
+test("a failed R2 delete keeps the D1 row and a retry completes it", async () => {
+  const owner = await login();
+  assert.equal((await grantConsent(owner, "cloud_backup", BACKUP_VERSION)).status, 200);
+  const { envelope } = await encryptPayload(makeWav());
+  const upload = await uploadAudio(owner, envelope, "delete-retry-0001");
+  assert.equal(upload.status, 201);
+  const audioId = (await upload.json()).audio.id;
+
+  app.faults.failNextDelete = true;
+  const failed = await api(owner, `/api/cloud/audio/${audioId}`, {
+    method: "DELETE",
+    csrf: true,
+  });
+  assert.equal(failed.status, 503);
+  assert.equal((await (await api(owner, "/api/cloud/audio")).json()).audio.length, 1);
+
+  const retry = await api(owner, `/api/cloud/audio/${audioId}`, {
+    method: "DELETE",
+    csrf: true,
+  });
+  assert.equal(retry.status, 204);
+  assert.equal((await (await api(owner, "/api/cloud/audio")).json()).audio.length, 0);
+  assert.deepEqual(await readdir(join(dataDir, "objects")), []);
+});
+
+test("a writer whose lease expired cannot commit after a new purge/writer", async () => {
+  const owner = await login();
+  assert.equal((await grantConsent(owner, "cloud_backup", BACKUP_VERSION)).status, 200);
+  const { envelope } = await encryptPayload(makeWav());
+
+  app.faults.delayNextPutMs = 600;
+  const pending = uploadAudio(owner, envelope, "lease-fence-0001");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const database = new DatabaseSync(join(dataDir, "local.sqlite"));
+  database.prepare("UPDATE cloud_account_locks SET expires_at = ? WHERE telegram_user_id = ?")
+    .run(Math.floor(Date.now() / 1000) - 1, owner.session.user_id);
+  database.close();
+
+  const result = await pending;
+  assert.equal(result.status, 409);
+  assert.equal((await result.json()).error.code, "reconcile_required");
+  assert.equal((await (await api(owner, "/api/cloud/audio")).json()).audio.length, 0);
+  assert.deepEqual(await readdir(join(dataDir, "objects")), []);
+
+  const retry = await uploadAudio(owner, envelope, "lease-fence-0001");
+  assert.equal(retry.status, 201);
+});
+
+test("a purge snapshot failure leaves the account idle and a retry deletes everything", async () => {
+  const owner = await login();
+  assert.equal((await grantConsent(owner, "cloud_backup", BACKUP_VERSION)).status, 200);
+  const { envelope } = await encryptPayload(makeWav());
+  assert.equal((await uploadAudio(owner, envelope, "snapshot-key-0001")).status, 201);
+  assert.equal((await uploadAudio(owner, envelope, "snapshot-key-0002")).status, 201);
+
+  app.faults.failNextBatch = true;
+  const failed = await api(owner, "/api/cloud/library", { method: "DELETE", csrf: true });
+  assert.equal(failed.status, 503);
+  const database = new DatabaseSync(join(dataDir, "local.sqlite"));
+  assert.equal(
+    database.prepare("SELECT purge_status FROM cloud_account_state WHERE telegram_user_id = ?")
+      .get(owner.session.user_id).purge_status,
+    "idle",
+  );
+  assert.equal(database.prepare("SELECT COUNT(*) AS count FROM cloud_audio").get().count, 2);
+  assert.equal(database.prepare("SELECT COUNT(*) AS count FROM cloud_purge_items").get().count, 0);
+  database.close();
+  assert.equal((await readdir(join(dataDir, "objects"))).some((name) => name === "acct"), true);
+
+  const retry = await api(owner, "/api/cloud/library", { method: "DELETE", csrf: true });
+  assert.equal(retry.status, 200);
+  assert.equal((await (await api(owner, "/api/cloud/audio")).json()).audio.length, 0);
+  assert.deepEqual(await readdir(join(dataDir, "objects")), []);
 });
 
 test("local harness rejects a data path inside a sibling Git worktree", async (t) => {

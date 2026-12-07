@@ -1,13 +1,14 @@
 # R04 — Telegram authentication and voice-data boundaries
 
-**Status:** R04.2 local candidate with Mini App wiring and a synthetic loopback harness; not deployed
-to Cloudflare, not tested with real D1/R2 bindings, and not approved for production.
+**Status:** R04.3 local release candidate with passwordless vault unlock, storage/budget hardening
+and a Cloudflare-compatible deploy config; not deployed to Cloudflare, not tested with real D1/R2
+bindings, and not approved for production.
 **Date:** 2026-12-07
 
 ## Current R03 boundary
 
 The published R03 remains a static GitHub Pages Mini App. Its Telegram `initData` check in browser
-JavaScript is only a launch gate, not server-side authentication. The R04.2 source branch now wires
+JavaScript is only a launch gate, not server-side authentication. The R04.3 source branch wires
 the candidate Worker session and optional cloud actions into the Mini App, but GitHub Pages does not
 serve that API and no candidate changes have been deployed. Existing published R03 behavior remains
 unchanged.
@@ -31,39 +32,38 @@ Same-origin Worker
 
 ## Account sign-in is not vault unlock
 
-The Telegram launch proof supports passwordless **account sign-in** in the local candidate. It is
-not an encryption key, and a server session does not unlock or recover this device's local vault.
-The published R03 still has no server account.
+The Telegram launch proof supports passwordless **account sign-in**. It is not an encryption key,
+and a server session does not unlock or recover this device's local vault. The published R03 still
+has no server account.
 
-For clients where Telegram SecureStorage is unavailable, the supported fallback remains the existing
-local password flow (PBKDF2-SHA-256 + AES-256-GCM). It works without a server and keeps the key on
-the device, but requires the user to remember the password.
+R04.3 adds a passwordless **local vault unlock** path that is still independent of the server:
 
-### Optional WebAuthn PRF candidate — not implemented
+1. **Telegram SecureStorage** (Bot API 9.0+) stores the random vault key in the OS Keychain/Keystore.
+2. **Device CryptoKey**: a non-extractable AES-GCM `CryptoKey` is stored in IndexedDB and wraps the
+   vault key. This is used in Chromium/local tests and on clients without SecureStorage. Telegram ID
+   is only the IndexedDB namespace.
+3. **Legacy password**: PBKDF2-SHA-256 (210 000) remains a fallback when the WebView cannot persist a
+   CryptoKey. After a successful password unlock, the client creates the device wrapper without
+   changing the vault key or re-encrypting existing records.
+4. **Recovery**: a one-time code (256-bit Crockford base32) derives a PBKDF2 key that wraps the vault
+   key. The wrapped blob is stored in Telegram CloudStorage when available and is also shown as a
+   downloadable kit. Without the code the blob is useless. The code is never sent to the voice API.
+5. **Background lock**: on `visibilitychange=hidden`, the in-memory key and decrypted state are
+   dropped; resume re-opens the vault with the device/SecureStorage key. Recording/saving is not
+   force-locked, to avoid losing a take; that edge still needs device testing.
+6. **Session management**: a visible logout revokes the server session; local data and vault remain.
+   Switching Telegram accounts uses a new Mini App launch and a separate `luna-voice-tg-<id>` DB.
 
-WebAuthn's PRF extension can provide credential-bound key material on compatible browser and
-authenticator combinations. A possible future design is to generate a random vault data-encryption
-key, encrypt the vault with it, and wrap that key locally using a key derived from the PRF result.
-Only the wrapped data key and non-secret parameters would be stored; the PRF result would remain in
-memory. This is a separate vault-unlock mechanism, not Telegram account authentication.
+`assets/tg-vault.js` contains the key wrapping/recovery primitives; `assets/tg-store.js` persists the
+device key; `assets/telegram.js` implements gates, migration, lock and logout. These paths are tested
+with Node WebCrypto and Chromium, but not yet in real Telegram iOS/Android/Desktop WebViews.
 
-This is not a universal passwordless fallback:
+### WebAuthn PRF — research only, not implemented
 
-- PRF support is optional and depends on the browser, operating system, authenticator, and possibly
-  the Telegram in-app browser. Feature detection must check the actual credential/PRF result; user
-  agent strings or successful passkey sign-in alone are insufficient.
-- A passkey or authenticator can be removed, replaced, or unavailable on another device. Enrollment
-  therefore needs an explicit recovery method and a tested way to add a second credential. A synced
-  passkey must not be assumed to provide portable PRF output.
-- Do not migrate existing SecureStorage/password vaults implicitly. A migration must preserve the
-  old key until the user verifies the new unlock and recovery path.
-- If PRF is unavailable or fails, keep the password fallback. Do not silently downgrade encryption
-  or upload a key to make sign-in appear passwordless.
-
-Before implementation, test passkey creation, assertion, PRF availability, account switching,
-background/idle lock, recovery, and credential removal in real Telegram iOS, Android, and Desktop
-clients. Until then, the current password fallback is the only supported fallback for clients
-without SecureStorage.
+WebAuthn's PRF extension could be a second device-bound mechanism, but support depends on the browser,
+OS, authenticator and Telegram WebView. It is not used in R04.3. Do not silently downgrade encryption
+or upload a key to make sign-in appear passwordless. If device-key persistence fails, the explicit
+password fallback is shown.
 
 Email/SMS magic links would add a provider, server-side delivery, and cost, and would still not
 unlock the local vault by themselves; they are not selected.
@@ -79,17 +79,21 @@ requests require an exact configured `Origin`, reject cross-site `Sec-Fetch-Site
 session-bound CSRF token. The session expires after 30 minutes. `GET /api/auth/session` re-derives a
 CSRF token so a page reload does not require reusing or replaying Telegram `initData`.
 
-The R04.2 candidate additionally implements:
+The R04.3 candidate additionally implements:
 
 - versioned consent read/update with an append-only event table;
 - encrypted profile/audio upload, list, download, quotas and deletion;
+- a per-account lease, operation journal, purge generation, idempotent retries and reconciliation;
+- global storage/operation/account/rate limits plus owner-only pilot allowlist;
+- passwordless device/SecureStorage unlock with one-time recovery and background lock;
 - an encrypted-only manifest (no audio or plaintext transcript);
-- bounded cloud STT using a separately consented, explicit per-recording request.
+- bounded cloud STT using a separately consented, explicit per-recording request;
+- a Worker Static Assets + D1/R2 deploy config and a local Workerd smoke test.
 
 Every object lookup derives ownership from the server session. The loopback harness is at
-`worker/local-server.mjs`; its temporary synthetic identity and Node SQLite/file bucket do not prove
-real D1/R2/Workers AI semantics. Details and release gates are in
-[`R04_2_LOCAL_CANDIDATE.md`](R04_2_LOCAL_CANDIDATE.md).
+`worker/local-server.mjs`; its synthetic identity and Node SQLite/file bucket do not prove real
+D1/R2/Workers AI semantics. Details and release gates are in
+[`R04_3_RELEASE_CANDIDATE.md`](R04_3_RELEASE_CANDIDATE.md).
 
 ## Hosting and origin
 
@@ -116,11 +120,11 @@ Until then, the prototype is not wired into the live Mini App.
 
 The local candidate encrypts selected objects in the browser **before** upload, uses random object
 IDs, and is designed to store ciphertext in R2. It uses the current local-vault key and does not
-upload that key. This is not yet a tested cross-device backup: key wrapping, recovery, key rotation
-and migration of SecureStorage/PBKDF2 parameters are not implemented. Loss of the original key or
-required local parameters may make the cloud ciphertext unrecoverable. Do not describe this as
-cross-device recovery or claim verified end-to-end backup until restore, deletion, recovery and key
-rotation have passed real-device tests.
+upload that key. R04.3 implements device-key wrapping, a one-time recovery code/kit and migration of
+legacy password configs, but this is not yet a verified cross-device backup: restore, deletion,
+account switching and recovery have not passed real Telegram-device tests. Losing both the device
+key and the recovery code makes the cloud ciphertext unrecoverable. Do not describe this as verified
+end-to-end backup until those tests pass.
 
 The existing supported manual transfer path remains an explicit ZIP export from an unlocked local
 vault followed by import into Studio. It moves selected audio in a separate package and does not

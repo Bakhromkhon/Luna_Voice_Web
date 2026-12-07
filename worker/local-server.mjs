@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
-import { chmod, lstat, mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readFile, readdir, realpath, rmdir, rm, stat, writeFile } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
@@ -39,6 +39,18 @@ const STATIC_HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
 };
+const MINI_APP_CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+  "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; " +
+  "worker-src 'self' blob:; frame-ancestors 'self' https://web.telegram.org " +
+  "https://*.telegram.org; object-src 'none'; base-uri 'none'; form-action 'none'";
+
+function staticHeaders(pathname) {
+  if (pathname !== "/telegram.html" && pathname !== "/telegram") return STATIC_HEADERS;
+  const headers = { ...STATIC_HEADERS, "Content-Security-Policy": MINI_APP_CSP };
+  delete headers["X-Frame-Options"];
+  return headers;
+}
 
 function isWithin(parent, candidate) {
   const path = relative(parent, candidate);
@@ -50,12 +62,16 @@ function normalizeSqliteRow(row) {
   return Object.fromEntries(Object.entries(row));
 }
 
-function makeDatabaseBinding(database) {
+function makeDatabaseBinding(database, faults) {
   function boundStatement(sql, values) {
     return {
       sql,
       values,
       async run() {
+        if (faults.failNextWrite) {
+          faults.failNextWrite = false;
+          throw new Error("injected_write_failure");
+        }
         const result = database.prepare(sql).run(...values);
         return { meta: { changes: Number(result.changes) } };
       },
@@ -77,6 +93,15 @@ function makeDatabaseBinding(database) {
       };
     },
     async batch(statements) {
+      if (faults.failNextBatch) {
+        faults.failNextBatch = false;
+        throw new Error("injected_batch_failure");
+      }
+      if (faults.delayNextBatchMs > 0) {
+        const delay = faults.delayNextBatchMs;
+        faults.delayNextBatchMs = 0;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
       database.exec("BEGIN IMMEDIATE");
       try {
         const results = [];
@@ -102,11 +127,12 @@ function bufferFrom(value) {
   throw new TypeError("The local object store accepts only bounded binary values.");
 }
 
-function makeFileBucket(directory) {
+function makeFileBucket(directory, faults) {
   function objectPath(key) {
     if (
       typeof key !== "string" ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key)
+      (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key) &&
+        !/^acct\/[0-9a-f]{32}\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key))
     ) {
       throw new Error("invalid_object_key");
     }
@@ -115,8 +141,18 @@ function makeFileBucket(directory) {
 
   return {
     async put(key, value) {
+      if (faults.failNextPut) {
+        faults.failNextPut = false;
+        throw new Error("injected_put_failure");
+      }
+      if (faults.delayNextPutMs > 0) {
+        const delay = faults.delayNextPutMs;
+        faults.delayNextPutMs = 0;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
       const path = objectPath(key);
       const bytes = bufferFrom(value);
+      await mkdir(dirname(path), { recursive: true, mode: 0o700 });
       await writeFile(path, bytes, { mode: 0o600 });
       await chmod(path, 0o600);
       return { size: bytes.byteLength, key };
@@ -139,10 +175,55 @@ function makeFileBucket(directory) {
         },
       };
     },
-    async delete(keys) {
-      for (const key of Array.isArray(keys) ? keys : [keys]) {
-        await rm(objectPath(key), { force: true });
+    async head(key) {
+      try {
+        const info = await stat(objectPath(key));
+        return { key, size: info.size };
+      } catch (error) {
+        if (error?.code === "ENOENT") return null;
+        throw error;
       }
+    },
+    async delete(keys) {
+      if (faults.failNextDelete) {
+        faults.failNextDelete = false;
+        throw new Error("injected_delete_failure");
+      }
+      for (const key of Array.isArray(keys) ? keys : [keys]) {
+        const path = objectPath(key);
+        await rm(path, { force: true });
+        const parent = dirname(path);
+        if (parent !== directory) {
+          try { await rmdir(parent); } catch { /* not empty */ }
+          const grandparent = dirname(parent);
+          if (grandparent !== directory) {
+            try { await rmdir(grandparent); } catch { /* not empty */ }
+          }
+        }
+      }
+    },
+    async list({ prefix = "" } = {}) {
+      if (
+        prefix !== "" &&
+        !/^acct\/[0-9a-f]{32}\/$/.test(prefix)
+      ) {
+        throw new Error("invalid_object_prefix");
+      }
+      const objects = [];
+      async function walk(current, relativePath) {
+        for (const entry of await readdir(current, { withFileTypes: true })) {
+          const next = join(current, entry.name);
+          const key = relativePath ? `${relativePath}/${entry.name}` : entry.name;
+          if (entry.isDirectory()) {
+            await walk(next, key);
+          } else if (entry.isFile() && key.startsWith(prefix)) {
+            const info = await stat(next);
+            objects.push({ key, uploaded: new Date(info.mtimeMs) });
+          }
+        }
+      }
+      await walk(directory, "");
+      return { objects };
     },
   };
 }
@@ -266,7 +347,7 @@ async function serveStatic(pathname, nodeResponse, method) {
     return;
   }
   const headers = {
-    ...STATIC_HEADERS,
+    ...staticHeaders(pathname),
     "Content-Length": String(info.size),
     "Content-Type": MIME_TYPES.get(extname(path)) || "application/octet-stream",
   };
@@ -306,6 +387,10 @@ export async function startLocalServer({
   aiBinding = null,
   sttEnabled = false,
   logRequests = true,
+  cloudAccessMode = "open",
+  pilotAllowlist = "",
+  cloudLimits = {},
+  faults = null,
 } = {}) {
   if (!syntheticIdentity) {
     throw new Error("Set LUNA_LOCAL_SYNTHETIC=1 to enable disposable synthetic sign-in.");
@@ -330,9 +415,36 @@ export async function startLocalServer({
   }
   const database = new DatabaseSync(databasePath);
   await chmod(databasePath, 0o600);
+  const audioTable = database.prepare(
+    "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'cloud_audio'",
+  ).get();
+  if (audioTable) {
+    const columns = database.prepare("PRAGMA table_info(cloud_audio)").all();
+    if (!columns.some((column) => column.name === "idempotency_key")) {
+      database.exec("ALTER TABLE cloud_audio ADD COLUMN idempotency_key TEXT");
+    }
+  }
+  const operationsTable = database.prepare(
+    "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'cloud_operations'",
+  ).get();
+  if (operationsTable) {
+    const columns = database.prepare("PRAGMA table_info(cloud_operations)").all();
+    if (!columns.some((column) => column.name === "lease_token")) {
+      database.exec("ALTER TABLE cloud_operations ADD COLUMN lease_token TEXT");
+    }
+  }
   database.exec(await readFile(SCHEMA_PATH, "utf8"));
-  const db = makeDatabaseBinding(database);
-  const audio = makeFileBucket(objectDir);
+  const faultState = {
+    failNextPut: false,
+    failNextDelete: false,
+    failNextBatch: false,
+    failNextWrite: false,
+    delayNextPutMs: 0,
+    delayNextBatchMs: 0,
+    ...(faults || {}),
+  };
+  const db = makeDatabaseBinding(database, faultState);
+  const audio = makeFileBucket(objectDir, faultState);
   const keyPair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
   const publicKeyHex = bytesToHex(new Uint8Array(await crypto.subtle.exportKey("raw", keyPair.publicKey)));
   const csrfHmacKey = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
@@ -343,10 +455,15 @@ export async function startLocalServer({
     TELEGRAM_PUBLIC_KEY_HEX: publicKeyHex,
     CSRF_HMAC_KEY: csrfHmacKey,
     LOCAL_DEV_MODE: "1",
+    CLOUD_ACCESS_MODE: cloudAccessMode === "pilot" ? "pilot" : "open",
+    PILOT_ALLOWLIST: String(pilotAllowlist || ""),
     DB: db,
     AUDIO: audio,
     AI: aiBinding || undefined,
     STT_ENABLED: sttEnabled ? "true" : "false",
+    ...Object.fromEntries(
+      Object.entries(cloudLimits).map(([name, value]) => [name, String(value)]),
+    ),
   };
 
   const server = createServer(async (incoming, outgoing) => {
@@ -438,6 +555,7 @@ export async function startLocalServer({
     origin,
     dataDir: canonicalDataDir,
     server,
+    faults: faultState,
     async close() {
       await new Promise((resolveClose, rejectClose) => {
         server.close((error) => error ? rejectClose(error) : resolveClose());

@@ -1,4 +1,5 @@
 import { handleCloudRequest } from "./cloud-api.mjs";
+import { enforceScopedRateLimit } from "./limits.mjs";
 
 const ENCODER = new TextEncoder();
 const SESSION_COOKIE = "__Host-luna_session";
@@ -276,6 +277,14 @@ async function handleLogin(request, env, config, nowSeconds) {
   if (request.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
     return errorResponse(415, "unsupported_media_type");
   }
+  try {
+    await enforceScopedRateLimit(env, "login", 300, nowSeconds);
+  } catch (error) {
+    if (error?.code === "rate_limited") {
+      return errorResponse(429, "rate_limited", { "Retry-After": "60" });
+    }
+    // Auth proof verification remains the primary gate; storage errors are handled below.
+  }
 
   const parsed = await readJsonBounded(request);
   if (parsed.error) return errorResponse(parsed.error, parsed.error === 413 ? "body_too_large" : "invalid_request");
@@ -332,12 +341,16 @@ async function handleLogin(request, env, config, nowSeconds) {
         // A malformed or unrelated old cookie must not block a verified login.
       }
       if (oldTokenBytes?.length === 32) {
-        await env.DB.prepare(
-          "UPDATE auth_sessions SET revoked_at = ? " +
-            "WHERE token_hash = ? AND revoked_at IS NULL",
-        )
-          .bind(nowSeconds, await tokenHash(oldTokenBytes))
-          .run();
+        try {
+          await env.DB.prepare(
+            "UPDATE auth_sessions SET revoked_at = ? " +
+              "WHERE token_hash = ? AND revoked_at IS NULL",
+          )
+            .bind(nowSeconds, await tokenHash(oldTokenBytes))
+            .run();
+        } catch {
+          // The new session is already valid; the old one still expires on its own.
+        }
       }
     }
   } catch {
@@ -362,6 +375,15 @@ async function handleSession(request, env, config, nowSeconds) {
     return errorResponse(401, "unauthorized");
   }
   if (sessionBytes.length !== 32) return errorResponse(401, "unauthorized");
+
+  try {
+    await enforceScopedRateLimit(env, "session", 1200, nowSeconds);
+  } catch (error) {
+    if (error?.code === "rate_limited") {
+      return errorResponse(429, "rate_limited", { "Retry-After": "60" });
+    }
+    // Auth proof/cookie verification remains the primary gate; storage errors are handled below.
+  }
 
   try {
     const row = await findSession(env.DB, await tokenHash(sessionBytes), nowSeconds);

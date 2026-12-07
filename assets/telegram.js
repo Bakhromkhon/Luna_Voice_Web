@@ -11,6 +11,7 @@
   const AUDIO = window.LunaTgAudio;
   const PACKAGE = window.LunaPackage;
   const CLOUD = window.LunaCloudApi;
+  const VAULT = window.LunaTgVault;
 
   const BOT_ID = 9061426626;
   const BOT_USERNAME = "LunaFlowAssistantBot";
@@ -84,6 +85,9 @@
     cloudError: "",
     localDemo: false,
     cloudRevocationPending: false,
+    locked: false,
+    pendingLock: false,
+    pendingRecovery: null,
   };
 
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -321,6 +325,10 @@
     busy.hidden = !value;
     const label = $("#busy-text");
     if (label) label.textContent = text;
+    if (!value && state.pendingLock) {
+      state.pendingLock = false;
+      lockVault();
+    }
   }
 
   function showConfirm(message) {
@@ -404,11 +412,49 @@
   }
 
   function vaultStorageKey() { return `luna-tg-vault-${state.userId}`; }
+  function recoveryStorageKey() { return `luna_vault_recovery_v1_${state.userId}`; }
   function readVaultConfig() {
+    if (!VAULT) return null;
+    return VAULT.readConfig(localStorage, vaultStorageKey());
+  }
+  function saveVaultConfig(config) {
+    VAULT.writeConfig(localStorage, vaultStorageKey(), config);
+  }
+  function secureStorageAvailable() {
+    return !!(tg?.SecureStorage && tg.isVersionAtLeast?.("9.0"));
+  }
+  function cloudStorageAvailable() {
+    return !!(tg?.CloudStorage && tg.isVersionAtLeast?.("6.9"));
+  }
+  function cloudStorageCall(method, ...args) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (value) => { if (settled) return; settled = true; clearTimeout(timer); resolve(value); };
+      const timer = setTimeout(() => finish({ err: "timeout" }), 10000);
+      try {
+        if (!cloudStorageAvailable()) { finish({ err: "UNSUPPORTED" }); return; }
+        tg.CloudStorage[method](...args, (err, result) => finish({ err: err || "", result }));
+      } catch (error) {
+        finish({ err: error?.message || "unsupported" });
+      }
+    });
+  }
+  async function saveRecoveryBlob(blob) {
+    const value = JSON.stringify(blob);
+    if (value.length > 4000) return false;
+    const saved = await cloudStorageCall("setItem", recoveryStorageKey(), value);
+    return !saved.err && saved.result === true;
+  }
+  async function loadRecoveryBlob() {
+    const loaded = await cloudStorageCall("getItem", recoveryStorageKey());
+    if (loaded.err || !loaded.result) return null;
     try {
-      const value = JSON.parse(localStorage.getItem(vaultStorageKey()) || "null");
-      return value && value.v === 1 && value.salt && value.iv && value.data ? value : null;
-    } catch { return null; }
+      const parsed = JSON.parse(loaded.result);
+      if (parsed?.v !== 1 || !parsed.salt || !parsed.iv || !parsed.data) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
   }
 
   function paintGate(html) {
@@ -495,23 +541,45 @@
   async function resolveKey() {
     const config = readVaultConfig();
     const encryptedRows = await STORE.hasEncryptedRows(state.db);
-    let secureAvailable = !!(tg?.SecureStorage && tg.isVersionAtLeast?.("9.0"));
+
+    if (config?.device && VAULT) {
+      const deviceKey = await STORE.getDeviceKey(state.db);
+      if (deviceKey) {
+        try {
+          const key = await VAULT.unwrapKey(config.device, deviceKey);
+          if (!config.verifier || await STORE.checkVerifier(key, config.verifier)) {
+            await startWithKey(key, "device");
+            return;
+          }
+        } catch {
+          // Fall through to SecureStorage, password, or recovery.
+        }
+      }
+    }
+
+    let secureAvailable = secureStorageAvailable();
     if (secureAvailable) {
       const got = await secureCall("getItem", SECURE_KEY);
       if (!got.err && got.result) {
         try {
           const raw = STORE.fromB64url(got.result);
           if (raw.length !== 32) throw new Error("bad_key");
-          await startWithKey(await STORE.importKeyRaw(raw), "secure");
+          const key = await STORE.importKeyRaw(raw, true);
+          if (config?.verifier && !await STORE.checkVerifier(key, config.verifier)) {
+            throw new Error("secure_key_mismatch");
+          }
+          await startWithKey(key, "secure");
           return;
         } catch {
-          if (config) { renderPasswordGate("unlock"); return; }
+          if (config?.salt) { renderPasswordGate("unlock"); return; }
+          if (config?.recovery) { renderRecoveryRestoreGate(); return; }
           if (encryptedRows) { renderLostKey("secure"); return; }
         }
       }
       if (got.err === "UNSUPPORTED" || got.err === "timeout") secureAvailable = false;
-      if (secureAvailable && config) { renderPasswordGate("unlock"); return; }
+      if (secureAvailable && config?.salt) { renderPasswordGate("unlock"); return; }
       if (secureAvailable && got.canRestore) { renderRestoreGate(); return; }
+      if (secureAvailable && config?.recovery) { renderRecoveryRestoreGate(); return; }
       if (secureAvailable && encryptedRows) { renderLostKey("secure"); return; }
       if (secureAvailable) {
         const raw = STORE.randomBytes(32);
@@ -519,14 +587,194 @@
         const saved = await secureCall("setItem", SECURE_KEY, encoded);
         const check = saved.err ? { err: saved.err } : await secureCall("getItem", SECURE_KEY);
         if (!saved.err && saved.result === true && !check.err && check.result === encoded) {
-          await startWithKey(await STORE.importKeyRaw(raw), "secure");
+          await startWithKey(await STORE.importKeyRaw(raw, true), "secure");
           return;
         }
       }
     }
-    if (config) { renderPasswordGate("unlock"); return; }
+    if (config?.salt) { renderPasswordGate("unlock"); return; }
+    if (config?.recovery) { renderRecoveryRestoreGate(); return; }
     if (encryptedRows) { renderLostKey("password"); return; }
-    renderPasswordGate("create");
+    renderNewVaultGate();
+  }
+
+  function renderNewVaultGate() {
+    if (!VAULT) { renderPasswordGate("create"); return; }
+    paintGate(`<div class="gate">
+      ${gateBrand()}
+      <span class="eyebrow">Хранилище на устройстве</span>
+      <h1>Без пароля при каждом входе.</h1>
+      <p>Ключ создаётся на этом устройстве и защищён системным хранилищем браузера. При обычном открытии Mini App пароль не запрашивается. Для нового устройства — одноразовый код восстановления.</p>
+      <div class="notice mt-16">${icon("lock")}<div>Telegram ID сам по себе не открывает аудио. Ключ не отправляется на сервер.</div></div>
+      <button class="btn primary block mt-16" data-action="create-passwordless">Создать хранилище</button>
+      <button class="btn ghost block mt-8" data-action="create-with-password">Создать с паролем</button>
+      <a class="btn ghost block mt-8" href="./index.html">Браузерная версия</a>
+    </div>`);
+  }
+
+  function renderRecoveryRestoreGate(message = "") {
+    if (!VAULT) { renderLostKey("device"); return; }
+    const local = readVaultConfig();
+    const kit = local?.recovery ? VAULT.encodeRecoveryBlob(local.recovery) : "";
+    paintGate(`<div class="gate">
+      ${gateBrand()}
+      <span class="eyebrow">Восстановление доступа</span>
+      <h1>Введите код восстановления.</h1>
+      <p>Код показывался при создании хранилища. Он не является паролем и нужен только на новом устройстве или после потери ключа.</p>
+      ${message ? `<div class="notice bad mt-16">${icon("alert")}<div>${esc(message)}</div></div>` : ""}
+      <form data-form="recovery" class="mt-16">
+        <div class="field"><label for="recovery-code">Код восстановления</label><input class="input" id="recovery-code" autocomplete="one-time-code" spellcheck="false" placeholder="XXXX-XXXX-XXXX-…" required autofocus></div>
+        <div class="field"><label for="recovery-kit">Набор восстановления (если нет Telegram CloudStorage)</label><textarea class="input" id="recovery-kit" rows="3" spellcheck="false" placeholder="Вставьте набор, сохранённый вместе с кодом">${esc(kit)}</textarea></div>
+        <button class="btn primary block mt-16" type="submit">Восстановить доступ</button>
+      </form>
+      <button class="btn ghost block mt-8" data-action="forgot-password">Нет кода — стереть данные</button>
+      <a class="btn ghost block mt-8" href="./index.html">Браузерная версия</a>
+    </div>`);
+  }
+
+  async function createPasswordlessVault() {
+    if (!VAULT) { renderPasswordGate("create"); return; }
+    setBusy(true, "Создаю ключ устройства…");
+    try {
+      const { key } = await VAULT.generateVaultKey();
+      const deviceKey = await crypto.subtle.generateKey(
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"],
+      );
+      await STORE.putDeviceKey(state.db, deviceKey);
+      const check = await STORE.getDeviceKey(state.db);
+      if (!check) throw new Error("device_key_unavailable");
+      const device = await VAULT.wrapKey(key, deviceKey);
+      const recovery = await VAULT.makeRecoveryMaterial(key);
+      saveVaultConfig({
+        v: 2,
+        primary: "device",
+        device,
+        recovery: recovery.blob,
+        recoveryCreatedAt: new Date().toISOString(),
+      });
+      const cloudSaved = await saveRecoveryBlob(recovery.blob);
+      setBusy(false);
+      showRecoverySetup(recovery, async () => startWithKey(key, "device"), cloudSaved);
+    } catch {
+      setBusy(false);
+      renderPasswordGate(
+        "create",
+        "Этот WebView не сохраняет ключ устройства. Создайте пароль; данные будут защищены так же.",
+      );
+    }
+  }
+
+  function showRecoverySetup(material, onContinue, cloudSaved = true) {
+    state.pendingRecovery = { onContinue };
+    const kit = VAULT.encodeRecoveryBlob(material.blob);
+    paintGate(`<div class="gate">
+      ${gateBrand()}
+      <span class="eyebrow">Одноразовый код</span>
+      <h1>Сохраните код восстановления.</h1>
+      <p>Он показывается один раз. Без него и без этого устройства зашифрованные записи не открыть. Код не заменяет пароль и не отправляется на голосовой сервер. Набор может быть сохранён в Telegram CloudStorage (если доступен), чтобы открыть копию на новом устройстве; сам код туда не входит.</p>
+      ${cloudSaved ? "" : `<div class="notice warn mt-12">${icon("alert")}<div>Telegram CloudStorage недоступен. Сохраните скачанный набор вместе с кодом — без него восстановление на новом устройстве не сработает.</div></div>`}
+      <div class="field mt-16"><label for="recovery-code-value">Код</label><textarea class="input" id="recovery-code-value" rows="2" readonly>${esc(material.code)}</textarea></div>
+      <div class="field"><label for="recovery-kit-value">Набор восстановления</label><textarea class="input" id="recovery-kit-value" rows="3" readonly>${esc(kit)}</textarea></div>
+      <div class="row mt-8"><button class="btn ghost" data-action="copy-recovery">${icon("archive")} Скопировать</button><button class="btn ghost" data-action="download-recovery">Скачать файл</button></div>
+      <label class="check mt-12"><input type="checkbox" id="recovery-saved"><span><b>Я сохранил код в надёжном месте</b><small>Показывается один раз; в Профиле можно создать новый.</small></span></label>
+      <button class="btn primary block mt-16" data-action="recovery-continue">Продолжить</button>
+    </div>`);
+  }
+
+  async function migrateToPasswordless(key, config) {
+    if (!VAULT || config?.device) return false;
+    try {
+      const deviceKey = await crypto.subtle.generateKey(
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"],
+      );
+      await STORE.putDeviceKey(state.db, deviceKey);
+      if (!await STORE.getDeviceKey(state.db)) return false;
+      const device = await VAULT.wrapKey(key, deviceKey);
+      const recovery = await VAULT.makeRecoveryMaterial(key);
+      saveVaultConfig({
+        ...config,
+        v: 2,
+        primary: config?.primary || "password",
+        device,
+        recovery: recovery.blob,
+        recoveryCreatedAt: new Date().toISOString(),
+      });
+      const cloudSaved = await saveRecoveryBlob(recovery.blob);
+      showRecoverySetup(recovery, async () => startWithKey(key, "password"), cloudSaved);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function handleRecoverySubmit(form) {
+    const code = $("#recovery-code", form)?.value || "";
+    const kitText = ($("#recovery-kit", form)?.value || "").trim();
+    if (!code.trim()) { notify("Введите код восстановления", "warn"); return; }
+    setBusy(true, "Восстанавливаю ключ…");
+    try {
+      const local = readVaultConfig();
+      const blob = kitText
+        ? VAULT.decodeRecoveryBlob(kitText)
+        : (local?.recovery || await loadRecoveryBlob());
+      if (!blob) throw new Error("recovery_unavailable");
+      const key = await VAULT.unwrapRecoveryBlob(blob, code);
+      if (local?.verifier && !await STORE.checkVerifier(key, local.verifier)) {
+        throw new Error("recovery_key_mismatch");
+      }
+      const deviceKey = await crypto.subtle.generateKey(
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"],
+      );
+      await STORE.putDeviceKey(state.db, deviceKey);
+      const device = await VAULT.wrapKey(key, deviceKey);
+      saveVaultConfig({
+        ...(local || {}),
+        v: 2,
+        primary: "device",
+        device,
+        recovery: blob,
+        recoveryCreatedAt: local?.recoveryCreatedAt || new Date().toISOString(),
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await startWithKey(key, "device");
+      notify("Доступ восстановлен. На этом устройстве пароль больше не нужен.", "ok");
+    } catch {
+      renderRecoveryRestoreGate("Код или набор восстановления не подошли. Проверьте раскладку и попробуйте снова.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function rotateRecovery() {
+    if (!state.key || !VAULT) return;
+    setBusy(true, "Создаю новый код…");
+    try {
+      const material = await VAULT.makeRecoveryMaterial(state.key);
+      const config = readVaultConfig() || { v: 2, primary: state.keyMode || "device" };
+      const cloudSaved = await saveRecoveryBlob(material.blob);
+      saveVaultConfig({
+        ...config,
+        recovery: material.blob,
+        recoveryCreatedAt: new Date().toISOString(),
+      });
+      state.sheet = {
+        type: "recovery",
+        code: material.code,
+        kit: VAULT.encodeRecoveryBlob(material.blob),
+        cloudSaved,
+      };
+      render();
+    } catch {
+      notify("Не удалось создать новый код восстановления", "err");
+    } finally {
+      setBusy(false);
+    }
   }
 
   function renderPasswordGate(mode, message = "") {
@@ -535,7 +783,7 @@
       ${gateBrand()}
       <span class="eyebrow">${isCreate ? "Защищённое хранилище" : "Хранилище заблокировано"}</span>
       <h1>${isCreate ? "Придумайте пароль." : "Введите пароль."}</h1>
-      <p>${isCreate ? "SecureStorage Telegram недоступен на этом устройстве. Пароль шифрует голосовые данные локально; он не сохраняется и не отправляется." : "Аудио и тексты зашифрованы. Введите пароль, чтобы открыть студию."}</p>
+      <p>${isCreate ? "Пароль — резервный вариант для WebView без хранилища ключей. Он шифрует голосовые данные локально и не отправляется на сервер." : "Аудио и тексты зашифрованы. Введите пароль, чтобы открыть студию."}</p>
       ${message ? `<div class="notice bad mt-16">${icon("alert")}<div>${esc(message)}</div></div>` : ""}
       <form data-form="password" data-mode="${mode}" class="mt-16">
         <div class="field"><label for="vault-pass">Пароль${isCreate ? " (минимум 12 символов)" : ""}</label><input class="input" id="vault-pass" type="password" minlength="${isCreate ? "12" : "8"}" autocomplete="${isCreate ? "new-password" : "current-password"}" required autofocus></div>
@@ -565,7 +813,7 @@
       ${gateBrand()}
       <span class="eyebrow">Ключ не найден</span>
       <h1>Данные зашифрованы, но ключа нет.</h1>
-      <p>${mode === "secure" ? "SecureStorage не вернул ключ, а резервной копии нет." : "Пароль от этого хранилища не сохранён на устройстве."} Новый ключ не сможет открыть старые записи.</p>
+      <p>${mode === "secure" ? "SecureStorage не вернул ключ, а резервной копии нет." : mode === "device" ? "Ключ устройства не найден, а кода восстановления нет." : "Пароль от этого хранилища не сохранён на устройстве."} Новый ключ не сможет открыть старые записи.</p>
       <div class="notice bad mt-16">${icon("alert")}<div>Если у вас есть ZIP-копия, сохраните её. Иначе останется только стереть недоступные локальные данные.</div></div>
       <button class="btn danger block mt-16" data-action="forgot-password">Стереть локальные данные</button>
       <a class="btn ghost block mt-8" href="./index.html">Браузерная версия</a>
@@ -584,13 +832,14 @@
         const salt = STORE.randomBytes(16);
         const key = await STORE.derivePasswordKey(pass, salt);
         const verifier = await STORE.makeVerifier(key);
-        localStorage.setItem(vaultStorageKey(), JSON.stringify({ v: 1, salt: STORE.b64url(salt), ...verifier }));
+        saveVaultConfig({ v: 2, primary: "password", salt: STORE.b64url(salt), verifier });
         await startWithKey(key, "password");
       } else {
         const config = readVaultConfig();
         if (!config) { renderPasswordGate("create"); return; }
         const key = await STORE.derivePasswordKey(pass, STORE.fromB64url(config.salt));
         if (!await STORE.checkVerifier(key, config)) { renderPasswordGate("unlock", "Неверный пароль"); return; }
+        if (!config.device && await migrateToPasswordless(key, config)) return;
         await startWithKey(key, "password");
       }
     } catch (error) {
@@ -605,7 +854,12 @@
       if (got.err || !got.result) { renderRestoreGate("Telegram не вернул ключ. Попробуйте ещё раз или сотрите локальные данные."); return; }
       const raw = STORE.fromB64url(got.result);
       if (raw.length !== 32) throw new Error("bad_key");
-      await startWithKey(await STORE.importKeyRaw(raw), "secure");
+      const key = await STORE.importKeyRaw(raw, true);
+      const config = readVaultConfig();
+      if (config?.verifier && !await STORE.checkVerifier(key, config.verifier)) {
+        throw new Error("secure_key_mismatch");
+      }
+      await startWithKey(key, "secure");
     } catch (error) {
       renderRestoreGate(error.message || "Не удалось восстановить ключ.");
     } finally { setBusy(false); }
@@ -616,11 +870,12 @@
   function renderOnboarding() {
     const name = displayName(state.user);
     const secure = state.keyMode === "secure";
+    const device = state.keyMode === "device";
     paintGate(`<div class="gate">
       ${gateBrand()}
       <span class="eyebrow">Первый запуск</span>
       <h1>Привет, ${esc(String(state.user.first_name || name))}.</h1>
-      <p>По умолчанию записи остаются на устройстве и шифруются ${secure ? "ключом из SecureStorage Telegram" : "паролем"}. Публикация и коммерция по умолчанию выключены.</p>
+      <p>По умолчанию записи остаются на устройстве и шифруются ${secure ? "ключом из SecureStorage Telegram" : device ? "ключом этого устройства" : "паролем"}. Публикация и коммерция по умолчанию выключены.</p>
       <form data-form="onboard" class="mt-16">
         <div class="field"><label for="onboard-name">Как вас называть в профиле</label><input class="input" id="onboard-name" value="${esc(name)}" maxlength="80" required></div>
         <div class="mt-12">
@@ -689,7 +944,7 @@
   }
 
   function render() {
-    if (!state.store) return;
+    if (!state.store || state.locked) return;
     clearPlayers();
     if (!state.profile) { renderOnboarding(); return; }
     const previousRoute = state.lastRenderedRoute;
@@ -1049,17 +1304,33 @@
       notify(`Синхронизация завершена: ${uploaded} новых, ${state.cloudIndex.length} в облаке`);
     } catch (error) {
       if (clearCloudSession(error)) render();
+      if (error?.code === "reconcile_required") {
+        try {
+          await CLOUD.reconcile({ deep: true });
+          await refreshCloudState();
+        } catch {
+          // The manual reconcile button remains available.
+        }
+      }
       const message = error?.code === "consent_required"
         ? "Разрешение на облачную копию отозвано."
         : error?.code === "quota_exceeded"
           ? "Достигнут лимит облачной копии. Удалите часть данных."
-          : error?.message === "cloud_integrity_error"
-            ? "Облачная запись не прошла проверку целостности."
-            : error?.message === "local_cloud_consent_revoked"
-              ? "Локальное разрешение отозвано в другой вкладке; синхронизация остановлена."
-              : error?.name === "OperationError"
-                ? "Ключ не совпадает или связь облачной записи повреждена."
-                : "Не удалось синхронизировать. Локальные записи не изменены.";
+          : error?.code === "global_quota_exceeded"
+            ? "Достигнут общий лимит приложения. Новые записи временно не принимаются."
+            : error?.code === "account_busy"
+              ? "Другая облачная операция ещё выполняется. Повторите через несколько секунд."
+              : error?.code === "reconcile_required"
+                ? "Предыдущая операция была прервана и восстановлена. Повторите синхронизацию."
+                : error?.code === "rate_limited" || error?.code === "operation_quota_exceeded"
+                  ? "Слишком много облачных операций. Повторите позже."
+                  : error?.message === "cloud_integrity_error"
+                    ? "Облачная запись не прошла проверку целостности."
+                    : error?.message === "local_cloud_consent_revoked"
+                      ? "Локальное разрешение отозвано в другой вкладке; синхронизация остановлена."
+                      : error?.name === "OperationError"
+                        ? "Ключ не совпадает или связь облачной записи повреждена."
+                        : "Не удалось синхронизировать. Локальные записи не изменены.";
       notify(message, "err");
     } finally {
       setBusy(false);
@@ -1093,7 +1364,19 @@
     if (!confirmed) return;
     setBusy(true, "Удаляю облачные копии…");
     try {
-      await CLOUD.deleteLibrary();
+      let deleted = false;
+      for (let attempt = 0; attempt < 2 && !deleted; attempt += 1) {
+        try {
+          await CLOUD.deleteLibrary();
+          deleted = true;
+        } catch (error) {
+          if (error?.code === "reconcile_required" && attempt === 0) {
+            await CLOUD.reconcile({ deep: true });
+            continue;
+          }
+          throw error;
+        }
+      }
       state.cloudIndex = [];
       await state.store.metaSet("cloudIndex", []);
       await refreshCloudState();
@@ -1210,6 +1493,7 @@
       const result = await CLOUD.transcribeWav(blob);
       take.transcript = result.text;
       take.transcriptConfirmed = false;
+      if (take.status === "accepted") take.status = "draft";
       take.updatedAt = new Date().toISOString();
       await state.store.put("takes", take);
       state.sheet = { type: "review", takeId: id };
@@ -1234,6 +1518,12 @@
 
   function profileScreen() {
     const secure = state.keyMode === "secure";
+    const device = state.keyMode === "device";
+    const keyLabel = secure
+      ? "SecureStorage · Keychain/Keystore"
+      : device
+        ? "Ключ устройства · автозапуск"
+        : "Пароль · PBKDF2";
     const connected = !!state.cloudAccount;
     const backupEnabled = cloudConsentEnabled("cloud_backup");
     const sttEnabled = cloudConsentEnabled("cloud_stt");
@@ -1241,19 +1531,22 @@
     const cloudAudioBytes = state.cloudAudio.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0);
     return `${topbar()}
       <section class="greeting"><span class="eyebrow">Аккаунт</span><h1>Профиль</h1><p>Вход в аккаунт и ключ локального хранилища — разные вещи.</p></section>
-      <div class="panel"><h2>${esc(displayName(state.user))}</h2><div class="tiny muted">@${esc(state.user.username || "telegram")} · ID ${esc(state.userId)}</div><div class="kv mt-8"><span>Запуск</span><b>подпись Telegram проверена</b></div><div class="kv"><span>Серверный вход</span><b>${connected ? "подтверждён сервером" : "API не подключён"}</b></div><div class="kv"><span>Локальное хранилище</span><b>${secure ? "SecureStorage · Keychain/Keystore" : "Пароль · PBKDF2"}</b></div><div class="kv"><span>Шифрование</span><b>AES-256-GCM</b></div>${state.localDemo ? `<div class="notice warn mt-12">${icon("info")}<div>Синтетический аккаунт и парольный vault; микрофон, импорт и передача аудио отключены. API доступен только на loopback; Telegram и Cloudflare не подключены.</div></div>` : ""}${state.cloudRevocationPending ? `<div class="notice bad mt-12">${icon("alert")}<div>Серверный отзыв облачных разрешений ещё не подтверждён. Передача аудио заблокирована, пока отзыв не будет подтверждён.</div></div>` : ""}${connected ? `<div class="notice mt-12">${icon("lock")}<div>Обычный вход в серверный аккаунт выполняется автоматически через Telegram. Он не передаёт и не восстанавливает локальный ключ${secure ? "" : "; пароль разблокирует только этот локальный vault"}.</div></div>` : `<div class="notice warn mt-12">${icon("info")}<div>Серверная сессия недоступна. Можно продолжать локальную запись и экспорт; серверный вход не добавляет пароль.</div></div>`}</div>
+      <div class="panel"><h2>${esc(displayName(state.user))}</h2><div class="tiny muted">@${esc(state.user.username || "telegram")} · ID ${esc(state.userId)}</div><div class="kv mt-8"><span>Запуск</span><b>подпись Telegram проверена</b></div><div class="kv"><span>Серверный вход</span><b>${connected ? "подтверждён сервером" : "API не подключён"}</b></div><div class="kv"><span>Локальное хранилище</span><b>${keyLabel}</b></div><div class="kv"><span>Шифрование</span><b>AES-256-GCM</b></div>${state.localDemo ? `<div class="notice warn mt-12">${icon("info")}<div>Синтетический аккаунт и локальный ключ устройства; микрофон, импорт и передача аудио отключены. API доступен только на loopback; Telegram и Cloudflare не подключены.</div></div>` : ""}${state.cloudRevocationPending ? `<div class="notice bad mt-12">${icon("alert")}<div>Серверный отзыв облачных разрешений ещё не подтверждён. Передача аудио заблокирована, пока отзыв не будет подтверждён.</div></div>` : ""}${connected ? `<div class="notice mt-12">${icon("lock")}<div>Обычный вход в серверный аккаунт выполняется автоматически через Telegram. Он не передаёт и не восстанавливает локальный ключ${device ? "; ключ устройства открывает vault без пароля" : secure ? "" : "; пароль разблокирует только этот локальный vault"}.</div></div>` : `<div class="notice warn mt-12">${icon("info")}<div>Серверная сессия недоступна. Можно продолжать локальную запись и экспорт; серверный вход не добавляет пароль.</div></div>`}</div>
       ${connected ? `<div class="panel"><h3>Облачные разрешения</h3><div class="stack mt-12">
         <label class="check"><input type="checkbox" data-cloud-consent="cloud_backup" ${backupEnabled ? "checked" : ""}><span><b>Зашифрованная копия</b><small>Разрешить хранить выбранные WAV, расшифровки, тексты заданий/вопросов и показатели качества. Они шифруются в браузере ключом локального vault. Для владения сервер также хранит Telegram ID, случайные ID объектов, размеры, SHA-256 и даты; ключ не передаётся.</small></span></label>
         <label class="check"><input type="checkbox" data-cloud-consent="cloud_stt" ${sttEnabled ? "checked" : ""}><span><b>Облачная расшифровка</b><small>Отдельно разрешить передачу WAV размером до 10 МБ в Cloudflare Workers AI по нажатию. WAV передаётся модели открытым; результат вернётся неподтверждённым. Это не включает копирование в хранилище.</small></span></label>
       </div>
-      <div class="notice warn mt-12">${icon("shield")}<div>Зашифрованная копия использует ключ этого локального хранилища. Автоматического переноса/восстановления ключа на другом устройстве нет. Отзыв блокирует новые запросы, но уже начатый запрос может завершиться; ранее загруженные объекты нужно удалить отдельно.</div></div>
-      <div class="kv mt-12"><span>Зашифрованных файлов</span><b>${state.cloudAudio.length} · ${fmtBytes(cloudAudioBytes)}</b></div>${quota ? `<div class="kv"><span>Лимит аккаунта</span><b>${fmtBytes(quota.bytes)} / ${fmtBytes(quota.max_bytes)} · ${quota.objects} / ${quota.max_objects}</b></div>` : ""}
+      <div class="notice warn mt-12">${icon("shield")}<div>Зашифрованная копия использует ключ этого локального хранилища. Для нового устройства есть одноразовый код восстановления; без него и без этого устройства копия не открывается. Отзыв блокирует новые запросы, но уже начатый запрос может завершиться; ранее загруженные объекты нужно удалить отдельно.</div></div>
+      <div class="kv mt-12"><span>Зашифрованных файлов</span><b>${state.cloudAudio.length} · ${fmtBytes(cloudAudioBytes)}</b></div>${quota ? `<div class="kv"><span>Лимит аккаунта</span><b>${fmtBytes(quota.bytes)} / ${fmtBytes(quota.max_bytes)} · ${quota.objects} / ${quota.max_objects}</b></div>${quota.global_max_bytes ? `<div class="kv"><span>Лимит приложения</span><b>${fmtBytes(quota.global_bytes)} / ${fmtBytes(quota.global_max_bytes)} · ${quota.global_objects} / ${quota.global_max_objects}</b></div>` : ""}` : ""}
       ${state.cloudError ? `<div class="notice bad mt-12">${icon("alert")}<div>Сервер временно недоступен. Данные на устройстве не затронуты.</div></div>` : ""}
       <button class="btn primary block mt-16" data-action="sync-cloud" ${backupEnabled && cloudAudioActionsAllowed() ? "" : "disabled"}>${icon("archive")} Синхронизировать принятые записи</button>
       <button class="btn ghost block mt-8" data-action="export-cloud-manifest">${icon("download")} Скачать безопасный манифест</button>
+      <button class="btn ghost block mt-8" data-action="reconcile-cloud">${icon("check")} Проверить и восстановить облако</button>
       <button class="btn danger block mt-8" data-action="delete-cloud" ${state.cloudAudio.length || state.cloudProfilePresent ? "" : "disabled"}>${icon("trash")} Удалить облачные копии</button>
-      <p class="tiny muted mt-12">Манифест содержит только случайные ID, размеры, хеши и даты. Аудио и расшифровки в него не включаются.</p>
+      <button class="btn ghost block mt-8" data-action="logout-session">${icon("lock")} Выйти из серверной сессии</button>
+      <p class="tiny muted mt-12">Манифест содержит только случайные ID, размеры, хеши и даты. Аудио и расшифровки в него не включаются. Чтобы войти другим Telegram-аккаунтом, откройте Mini App из него.</p>
       </div>` : ""}
+      <div class="panel"><h3>Ключ и восстановление</h3><p class="tiny muted mt-8">Ключ не выводится из Telegram ID и не отправляется на сервер. При уходе приложения в фон студия блокируется и открывается снова автоматически на этом устройстве.</p><button class="btn ghost block mt-12" data-action="new-recovery">Создать новый код восстановления</button></div>
       <div class="panel"><h3>Действия</h3><button class="btn primary block mt-8" data-action="open-export" ${processingAllowed() && !state.localDemo ? "" : "disabled"}>${icon("archive")} Скачать ZIP</button><button class="btn ghost block mt-8" data-action="import-package" ${processingAllowed() && !state.localDemo ? "" : "disabled"}>${icon("download")} Импорт ZIP из веб-версии</button>${tg?.isVersionAtLeast?.("8.0") ? `<button class="btn ghost block mt-8" data-action="add-home">${icon("home")} Добавить на главный экран</button>` : ""}<button class="btn ghost block mt-8" data-action="open-browser">${icon("info")} Открыть браузерную версию</button><button class="btn danger block mt-8" data-action="delete-data">${icon("trash")} Удалить локальные данные</button></div>
       <div class="panel"><h3>Границы</h3><p class="tiny muted mt-8"><a href="./PRIVACY.md" target="_blank" rel="noopener">Политика приватности</a>. Серверный API доступен только на настроенном origin; сейчас это локальный кандидат, не production. Облачные функции выключены без отдельного разрешения и конфигурации. Персональный TTS и клонирование не включены. ZIP не подписан.</p><div class="notice mt-12">${icon("lock")}<div>${secure ? "Ключ хранится в защищённом хранилище Telegram на этом устройстве." : "Ключ выводится из пароля и существует только в памяти вкладки."}</div></div></div>`;
   }
@@ -1266,7 +1559,20 @@
     if (type === "consent") return consentSheet();
     if (type === "export") return exportSheet();
     if (type === "transcript") return transcriptSheet();
+    if (type === "recovery") return recoverySheet();
     return "";
+  }
+
+  function recoverySheet() {
+    const code = state.sheet?.code || "";
+    const kit = state.sheet?.kit || "";
+    return sheetWrap("Код восстановления", "Показывается один раз", `
+      <div class="field mt-12"><label for="sheet-recovery-code">Код</label><textarea class="input" id="sheet-recovery-code" rows="2" readonly>${esc(code)}</textarea></div>
+      <div class="field"><label for="sheet-recovery-kit">Набор восстановления</label><textarea class="input" id="sheet-recovery-kit" rows="3" readonly>${esc(kit)}</textarea></div>
+      <div class="row mt-8"><button class="btn ghost" data-action="copy-recovery">${icon("archive")} Скопировать</button><button class="btn ghost" data-action="download-recovery">Скачать</button></div>
+      ${state.sheet?.cloudSaved === false ? `<div class="notice warn mt-12">${icon("alert")}<div>Telegram CloudStorage недоступен. Набор не сохранён в облаке — скачайте файл и сохраните его вместе с кодом.</div></div>` : ""}
+      <div class="notice warn mt-12">${icon("alert")}<div>Сохраните код и набор в надёжном месте. После закрытия окна код нельзя показать снова; можно создать новый в Профиле.</div></div>
+      <button class="btn primary block mt-16" data-action="close-sheet">Готово</button>`);
   }
 
   function sheetWrap(title, subtitle, body) {
@@ -1894,20 +2200,168 @@
     try { if (state.recording) await stopRecording({ auto: true, discard: true }); } catch { /* ignore */ }
     setBusy(true, "Удаляю локальные данные…");
     try {
-      await state.store.clearAll();
       state.db.close();
-      await new Promise((resolve) => {
+      await new Promise((resolve, reject) => {
         const request = indexedDB.deleteDatabase(`luna-voice-tg-${state.userId}`);
         request.onsuccess = () => resolve();
-        request.onerror = () => resolve();
-        request.onblocked = () => resolve();
+        request.onerror = () => reject(request.error || new Error("delete_failed"));
+        request.onblocked = () => reject(new Error("delete_blocked"));
       });
       localStorage.removeItem(vaultStorageKey());
       if (state.keyMode === "secure") await secureCall("removeItem", SECURE_KEY);
+      await cloudStorageCall("removeItem", recoveryStorageKey());
       location.reload();
     } catch (error) {
       setBusy(false);
-      notify("Не удалось удалить данные", "err");
+      notify(
+        error?.message === "delete_blocked"
+          ? "Закройте другие вкладки студии и повторите удаление. Данные пока не удалены."
+          : "Не удалось удалить данные",
+        "err",
+      );
+    }
+  }
+
+  async function logoutSession() {
+    if (!state.cloudAccount) return;
+    if (!await showConfirm(
+      "Выйти из серверной сессии на этом устройстве? Локальное хранилище и записи останутся. " +
+      "Чтобы войти другим Telegram-аккаунтом, откройте Mini App из него.",
+    )) return;
+    setBusy(true, "Завершаю серверную сессию…");
+    try {
+      try {
+        await CLOUD.logout();
+      } catch (error) {
+        if (error?.status !== 401) throw error;
+      }
+      state.cloudAccount = null;
+      state.cloudStatus = "signed_out";
+      state.cloudConsents = {};
+      state.cloudAudio = [];
+      state.cloudQuota = null;
+      state.cloudProfilePresent = false;
+      state.cloudError = "";
+      notify("Серверная сессия завершена. Локальные записи не изменились.", "ok");
+      render();
+    } catch {
+      notify("Не удалось завершить серверную сессию. Проверьте подключение.", "err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reconcileCloud() {
+    setBusy(true, "Проверяю облачное хранилище…");
+    try {
+      const result = await CLOUD.reconcile({ deep: true });
+      await refreshCloudState();
+      render();
+      notify(
+        `Облако проверено: восстановлено ${result.purged + result.repaired}, удалено orphan ${result.orphans}`,
+        "ok",
+      );
+    } catch (error) {
+      if (clearCloudSession(error)) render();
+      notify("Не удалось завершить проверку. Повторите позже.", "err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function recoveryValues() {
+    return {
+      code: $("#recovery-code-value")?.value || $("#sheet-recovery-code")?.value || "",
+      kit: $("#recovery-kit-value")?.value || $("#sheet-recovery-kit")?.value || "",
+    };
+  }
+
+  async function copyRecoveryMaterial() {
+    const { code, kit } = recoveryValues();
+    if (!code) return;
+    const text = `LUNA Voice recovery\nCode: ${code}\nKit: ${kit}\n`;
+    try {
+      await navigator.clipboard.writeText(text);
+      notify("Код и набор скопированы", "ok");
+    } catch {
+      notify("Буфер обмена недоступен. Выделите текст и скопируйте вручную.", "warn");
+    }
+  }
+
+  function downloadRecoveryMaterial() {
+    const { code, kit } = recoveryValues();
+    if (!code) return;
+    const blob = new Blob(
+      [`LUNA Voice recovery\nCode: ${code}\nKit: ${kit}\n`],
+      { type: "text/plain;charset=utf-8" },
+    );
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "luna-voice-recovery.txt";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 6000);
+  }
+
+  function renderLockedGate() {
+    paintGate(`<div class="gate">
+      ${gateBrand()}
+      <span class="eyebrow">Заблокировано</span>
+      <h1>Студия на паузе.</h1>
+      <p>Приложение ушло в фон. Ключ убран из памяти; на этом устройстве он откроется снова автоматически.</p>
+      <button class="btn primary block mt-16" data-action="unlock-vault">Продолжить</button>
+      <a class="btn ghost block mt-8" href="./index.html">Браузерная версия</a>
+    </div>`);
+  }
+
+  function hideRecoveryGate() {
+    state.pendingRecovery = null;
+    paintGate(`<div class="gate">
+      ${gateBrand()}
+      <span class="eyebrow">Код скрыт</span>
+      <h1>Экран заблокирован.</h1>
+      <p>Одноразовый код убран с экрана при уходе в фон. Устройство уже сохранено; откройте студию снова и при необходимости создайте новый код в Профиле.</p>
+      <button class="btn primary block mt-16" data-action="reload-app">Продолжить</button>
+      <a class="btn ghost block mt-8" href="./index.html">Браузерная версия</a>
+    </div>`);
+  }
+
+  function lockVault() {
+    if (!state.key || state.locked || state.gate) return;
+    if (state.recording || state.starting || state.saving) {
+      state.pendingLock = true;
+      return;
+    }
+    const busy = $("#busy");
+    if (busy && !busy.hidden) {
+      state.pendingLock = true;
+      return;
+    }
+    state.pendingLock = false;
+    state.locked = true;
+    state.key = null;
+    state.store = null;
+    state.profiles = [];
+    state.takes = [];
+    state.profile = null;
+    state.session = null;
+    state.cloudIndex = [];
+    state.exportResult = null;
+    state.sheet = null;
+    clearPlayers();
+    renderLockedGate();
+  }
+
+  async function unlockVault() {
+    if (!state.locked) return;
+    state.locked = false;
+    state.gate = false;
+    try {
+      await resolveKey();
+    } catch {
+      renderRecoveryRestoreGate("Не удалось открыть ключ устройства. Введите код восстановления.");
     }
   }
 
@@ -2021,17 +2475,48 @@
       case "share-export": await shareExport(); break;
       case "add-home": try { tg.addToHomeScreen(); } catch { notify("Добавление на главный экран недоступно", "warn"); } break;
       case "delete-data": await deleteLocalData(); break;
+      case "create-passwordless": await createPasswordlessVault(); break;
+      case "create-with-password": renderPasswordGate("create"); break;
+      case "recovery-continue": {
+        if (!$("#recovery-saved")?.checked) {
+          notify("Подтвердите, что код сохранён", "warn");
+          break;
+        }
+        const next = state.pendingRecovery?.onContinue;
+        state.pendingRecovery = null;
+        if (next) await next();
+        break;
+      }
+      case "copy-recovery": await copyRecoveryMaterial(); break;
+      case "download-recovery": downloadRecoveryMaterial(); break;
+      case "new-recovery": await rotateRecovery(); break;
+      case "logout-session": await logoutSession(); break;
+      case "reconcile-cloud": await reconcileCloud(); break;
+      case "unlock-vault": await unlockVault(); break;
+      case "reload-app": location.reload(); break;
       case "forgot-password": {
         const ok = await showConfirm("Пароль/ключ нельзя восстановить. Стереть все локальные записи?");
         if (ok) {
-          localStorage.removeItem(vaultStorageKey());
-          state.db?.close();
-          await new Promise((resolve) => {
-            const request = indexedDB.deleteDatabase(`luna-voice-tg-${state.userId}`);
-            request.onsuccess = () => resolve(); request.onerror = () => resolve(); request.onblocked = () => resolve();
-          });
-          if (state.keyMode === "secure") await secureCall("removeItem", SECURE_KEY);
-          location.reload();
+          try {
+            state.db?.close();
+            await new Promise((resolve, reject) => {
+              const request = indexedDB.deleteDatabase(`luna-voice-tg-${state.userId}`);
+              request.onsuccess = () => resolve();
+              request.onerror = () => reject(request.error || new Error("delete_failed"));
+              request.onblocked = () => reject(new Error("delete_blocked"));
+            });
+            localStorage.removeItem(vaultStorageKey());
+            if (state.keyMode === "secure") await secureCall("removeItem", SECURE_KEY);
+            await cloudStorageCall("removeItem", recoveryStorageKey());
+            location.reload();
+          } catch (error) {
+            notify(
+              error?.message === "delete_blocked"
+                ? "Закройте другие вкладки студии и повторите удаление."
+                : "Не удалось удалить данные",
+              "err",
+            );
+          }
         }
         break;
       }
@@ -2059,7 +2544,20 @@
     if (!form) return;
     event.preventDefault();
     if (form.dataset.form === "password") await handlePasswordSubmit(form);
+    else if (form.dataset.form === "recovery") await handleRecoverySubmit(form);
     else if (form.dataset.form === "onboard") await handleOnboarding(form);
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      if (state.pendingRecovery) { hideRecoveryGate(); return; }
+      lockVault();
+    } else if (state.locked) {
+      state.pendingLock = false;
+      unlockVault().catch(() => renderRecoveryRestoreGate("Введите код восстановления."));
+    } else {
+      state.pendingLock = false;
+    }
   });
 
   document.addEventListener("input", (event) => {
@@ -2115,7 +2613,8 @@
     let verifiedUser = null;
     if (localDemoRequested) {
       try {
-        const localIdentity = await CLOUD.getLocalIdentity();
+        const localAccount = new URLSearchParams(window.location.search).get("account") || "1";
+        const localIdentity = await CLOUD.getLocalIdentity(localAccount);
         initData = localIdentity.init_data;
         verifiedUser = localIdentity.user;
         state.localDemo = true;

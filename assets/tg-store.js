@@ -6,7 +6,7 @@
 
   const TEXT = new TextEncoder();
   const TEXT_DECODER = new TextDecoder();
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   const CACHE_LIMIT = 2;
 
   function b64url(bytes) {
@@ -29,8 +29,8 @@
     return crypto.getRandomValues(new Uint8Array(length));
   }
 
-  async function importKeyRaw(raw) {
-    return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  async function importKeyRaw(raw, extractable = false) {
+    return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, extractable, ["encrypt", "decrypt"]);
   }
 
   async function derivePasswordKey(passphrase, salt) {
@@ -39,7 +39,7 @@
       { name: "PBKDF2", salt, iterations: 210000, hash: "SHA-256" },
       material,
       { name: "AES-GCM", length: 256 },
-      false,
+      true,
       ["encrypt", "decrypt"],
     );
   }
@@ -89,6 +89,9 @@
         }
         if (!db.objectStoreNames.contains("audio")) db.createObjectStore("audio", { keyPath: "id" });
         if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta", { keyPath: "key" });
+        if (!db.objectStoreNames.contains("vaultKeys")) {
+          db.createObjectStore("vaultKeys", { keyPath: "id" });
+        }
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
@@ -247,6 +250,33 @@
     return false;
   }
 
+  async function getDeviceKey(db) {
+    try {
+      const row = await txMany(
+        db,
+        ["vaultKeys"],
+        "readonly",
+        (s) => requestToPromise(s.vaultKeys.get("device-key")),
+      );
+      return row?.key || null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function putDeviceKey(db, key) {
+    await txMany(
+      db,
+      ["vaultKeys"],
+      "readwrite",
+      (s) => requestToPromise(s.vaultKeys.put({ id: "device-key", key })),
+    );
+  }
+
+  async function deleteDeviceKey(db) {
+    await txMany(db, ["vaultKeys"], "readwrite", (s) => s.vaultKeys.delete("device-key"));
+  }
+
   root.LunaTgStore = {
     hasEncryptedRows,
     openDb,
@@ -257,6 +287,9 @@
     fromB64url,
     makeVerifier,
     checkVerifier,
+    getDeviceKey,
+    putDeviceKey,
+    deleteDeviceKey,
     Store,
     DB_VERSION,
   };

@@ -10,3 +10,8 @@ test-results/
 .env
 .env.*
 /env
+*.sqlite
+*.sqlite-*
+dist/
+.dev.vars
+.wrangler/

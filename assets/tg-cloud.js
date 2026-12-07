@@ -58,10 +58,14 @@
 
   function verifyCloudResponseAccount(path, response) {
     if (!path.startsWith("/api/cloud/") || response.status === 401) return;
-    if (
-      !account ||
-      response.headers.get("X-Luna-Account-ID") !== account.userId
-    ) {
+    const header = response.headers.get("X-Luna-Account-ID");
+    if (!header) {
+      if (response.status === 403 || response.status === 503) return;
+      csrfToken = "";
+      account = null;
+      throw new ApiError("account_mismatch", 409);
+    }
+    if (!account || header !== account.userId) {
       csrfToken = "";
       account = null;
       throw new ApiError("account_mismatch", 409);
@@ -92,8 +96,9 @@
     contentType,
     mutation = false,
     timeoutMs,
+    extraHeaders = {},
   } = {}) {
-    const headers = { Accept: "*/*" };
+    const headers = { Accept: "*/*", ...extraHeaders };
     const options = { method, headers };
     if (body !== undefined) {
       headers["Content-Type"] = contentType || ENCRYPTED_TYPE;
@@ -165,8 +170,8 @@
     }
   }
 
-  async function getLocalIdentity() {
-    const response = await fetchWithTimeout("/api/dev/identity");
+  async function getLocalIdentity(account = "1") {
+    const response = await fetchWithTimeout(`/api/dev/identity?account=${encodeURIComponent(account)}`);
     if (!response.ok) throw new ApiError("local_identity_unavailable", response.status);
     return response.json();
   }
@@ -215,6 +220,11 @@
     return result;
   }
 
+  async function sha256Hex(bytes) {
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+
   function cloudAccountId(value) {
     const userId = String(value ?? "");
     if (!/^[1-9]\d{0,15}$/.test(userId)) throw new Error("invalid_account_id");
@@ -261,11 +271,16 @@
   async function putAudio(value, key, takeId, userId) {
     const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
     const envelope = await encryptBytes(bytes, key, audioAad(takeId, userId));
+    const digest = await sha256Hex(envelope);
     const response = await binaryRequest("/api/cloud/audio", {
       method: "POST",
       body: envelope,
       mutation: true,
       timeoutMs: 120_000,
+      extraHeaders: {
+        "Idempotency-Key": takeId,
+        "X-Luna-Content-SHA256": digest,
+      },
     });
     return response.json();
   }
@@ -323,6 +338,14 @@
     return jsonRequest("/api/cloud/library", { method: "DELETE", mutation: true });
   }
 
+  async function reconcile({ deep = false } = {}) {
+    return jsonRequest(`/api/cloud/reconcile${deep ? "?deep=1" : ""}`, {
+      method: "POST",
+      mutation: true,
+      timeoutMs: 120_000,
+    });
+  }
+
   async function transcribeWav(blob) {
     const response = await binaryRequest("/api/cloud/stt", {
       method: "POST",
@@ -355,6 +378,7 @@
     getProfile,
     safeExport,
     deleteLibrary,
+    reconcile,
     transcribeWav,
   });
 })(typeof globalThis !== "undefined" ? globalThis : this);
