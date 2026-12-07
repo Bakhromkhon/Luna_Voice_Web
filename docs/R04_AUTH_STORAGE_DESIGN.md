@@ -2,7 +2,7 @@
 
 **Status:** local Worker prototype and proposed data flow; not integrated with the Mini App, deployed,
 or approved for production.
-**Date:** 2026-12-07
+**Date:** 2026-12-07; R04.1 passwordless review
 
 ## Current R03 boundary
 
@@ -28,11 +28,51 @@ Same-origin Worker
              └─ POST /api/auth/logout + exact Origin + X-Luna-CSRF → revoke session
 ```
 
+## Account sign-in is not vault unlock
+
+The Telegram launch proof can support passwordless **account sign-in** once the Worker is integrated
+and deployed. It must not be used as an encryption key, and a server session must not silently
+unlock or recover this device's local vault. The current R03 app still performs client-side launch
+verification and has no server account.
+
+For clients where Telegram SecureStorage is unavailable, the supported fallback remains the existing
+local password flow (PBKDF2-SHA-256 + AES-256-GCM). It works without a server and keeps the key on
+the device, but requires the user to remember the password.
+
+### Optional WebAuthn PRF candidate — not implemented
+
+WebAuthn's PRF extension can provide credential-bound key material on compatible browser and
+authenticator combinations. A possible future design is to generate a random vault data-encryption
+key, encrypt the vault with it, and wrap that key locally using a key derived from the PRF result.
+Only the wrapped data key and non-secret parameters would be stored; the PRF result would remain in
+memory. This is a separate vault-unlock mechanism, not Telegram account authentication.
+
+This is not a universal passwordless fallback:
+
+- PRF support is optional and depends on the browser, operating system, authenticator, and possibly
+  the Telegram in-app browser. Feature detection must check the actual credential/PRF result; user
+  agent strings or successful passkey sign-in alone are insufficient.
+- A passkey or authenticator can be removed, replaced, or unavailable on another device. Enrollment
+  therefore needs an explicit recovery method and a tested way to add a second credential. A synced
+  passkey must not be assumed to provide portable PRF output.
+- Do not migrate existing SecureStorage/password vaults implicitly. A migration must preserve the
+  old key until the user verifies the new unlock and recovery path.
+- If PRF is unavailable or fails, keep the password fallback. Do not silently downgrade encryption
+  or upload a key to make sign-in appear passwordless.
+
+Before implementation, test passkey creation, assertion, PRF availability, account switching,
+background/idle lock, recovery, and credential removal in real Telegram iOS, Android, and Desktop
+clients. Until then, the current password fallback is the only supported fallback for clients
+without SecureStorage.
+
+Email/SMS magic links would add a provider, server-side delivery, and cost, and would still not
+unlock the local vault by themselves; they are not selected.
+
 The current prototype is `worker/telegram-auth.mjs`; its D1 table is
-`worker/schema.sql`. It uses Telegram's public-key signature, not `BOT_TOKEN`. No Bot API request is
-made. The only persisted information is a hashed session token, hashed signed-proof identifier,
-Telegram numeric user ID, timestamps, and revocation state. The proof hash is retained long enough
-to prevent exchanging the same still-fresh launch proof again.
+`worker/schema.sql`. The Worker itself uses Telegram's public-key signature, not `BOT_TOKEN`, and
+makes no Bot API request. The only persisted information is a hashed session token, hashed
+signed-proof identifier, Telegram numeric user ID, timestamps, and revocation state. The proof hash
+is retained long enough to prevent exchanging the same still-fresh launch proof again.
 
 The cookie is not accepted from request parameters and the worker has no CORS response. Mutating
 requests require an exact configured `Origin`, reject cross-site `Sec-Fetch-Site`, and require a
@@ -128,6 +168,9 @@ Suggested cloud-processing copy: **«Для этой операции аудио
 - **Medium — SecureStorage scope:** account switching, device migration, and restore semantics are
   unverified. Test Telegram iOS/Android clients; do not assume one native key is safely scoped to
   one Telegram account or portable across devices.
+- **Medium — passwordless PRF candidate:** optional WebAuthn PRF support and output are not
+  guaranteed by passkey sign-in. Keep password unlock until real Telegram-client and recovery tests
+  pass; do not assume synchronized passkeys produce portable PRF output.
 - **Medium — import memory:** ZIP decompression is bounded by documented file limits but can still
   use substantial mobile memory. Add compressed-bomb and peak-memory tests before expanding cloud
   import/sync.
@@ -157,6 +200,9 @@ iOS/Android acceptance. The production secret `CSRF_HMAC_KEY` has not been gener
 ## References
 
 - [Telegram Mini App data validation](https://core.telegram.org/bots/webapps#validating-data-for-third-party-use)
+- [Telegram Mini Apps SecureStorage](https://core.telegram.org/bots/webapps#securestorage)
+- [Web Authentication Level 3 — PRF extension](https://www.w3.org/TR/webauthn-3/#prf-extension)
+- [MDN — WebAuthn extensions / PRF](https://developer.mozilla.org/en-US/docs/Web/API/Web_Authentication_API/WebAuthn_extensions)
 - [Cloudflare Workers Web Crypto](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/)
 - [Cloudflare D1 Worker API](https://developers.cloudflare.com/d1/worker-api/d1-database/)
 - [Cloudflare Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/)
