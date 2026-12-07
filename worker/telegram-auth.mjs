@@ -1,3 +1,5 @@
+import { handleCloudRequest } from "./cloud-api.mjs";
+
 const ENCODER = new TextEncoder();
 const SESSION_COOKIE = "__Host-luna_session";
 const MAX_BODY_BYTES = 8 * 1024;
@@ -20,8 +22,8 @@ function jsonResponse(status, body, headers = {}) {
   });
 }
 
-function errorResponse(status, code) {
-  return jsonResponse(status, { error: { code } });
+function errorResponse(status, code, headers = {}) {
+  return jsonResponse(status, { error: { code } }, headers);
 }
 
 function bytesToBase64Url(bytes) {
@@ -177,9 +179,13 @@ function parseConfig(env) {
     const publicKey = hexToBytes(env.TELEGRAM_PUBLIC_KEY_HEX);
     const csrfSecret = base64UrlToBytes(env.CSRF_HMAC_KEY);
 
+    const localHttpOrigin =
+      env.LOCAL_DEV_MODE === "1" &&
+      appOrigin.protocol === "http:" &&
+      ["127.0.0.1", "localhost", "[::1]"].includes(appOrigin.hostname);
     if (
       appOrigin.origin !== env.APP_ORIGIN ||
-      appOrigin.protocol !== "https:" ||
+      (appOrigin.protocol !== "https:" && !localHttpOrigin) ||
       !Number.isSafeInteger(botId) ||
       botId <= 0 ||
       csrfSecret.length !== 32 ||
@@ -201,14 +207,14 @@ function hasExpectedOrigin(request, appOrigin) {
   return true;
 }
 
-async function readJsonBounded(request) {
+async function readBytesBounded(request, maxBytes) {
   const contentLength = request.headers.get("Content-Length");
   if (contentLength !== null) {
     if (!/^\d+$/.test(contentLength)) return { error: 400 };
-    if (Number(contentLength) > MAX_BODY_BYTES) return { error: 413 };
+    if (Number(contentLength) > maxBytes) return { error: 413 };
   }
 
-  if (!request.body) return { error: 400 };
+  if (!request.body) return { bytes: new Uint8Array() };
   const reader = request.body.getReader();
   const chunks = [];
   let total = 0;
@@ -217,7 +223,7 @@ async function readJsonBounded(request) {
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > MAX_BODY_BYTES) {
+      if (total > maxBytes) {
         await reader.cancel();
         return { error: 413 };
       }
@@ -234,8 +240,14 @@ async function readJsonBounded(request) {
     offset += chunk.byteLength;
   }
 
+  return { bytes };
+}
+
+async function readJsonBounded(request) {
+  const result = await readBytesBounded(request, MAX_BODY_BYTES);
+  if (result.error) return result;
   try {
-    return { value: JSON.parse(new TextDecoder().decode(bytes)) };
+    return { value: JSON.parse(new TextDecoder().decode(result.bytes)) };
   } catch {
     return { error: 400 };
   }
@@ -415,6 +427,44 @@ async function handleLogout(request, env, config, nowSeconds) {
   });
 }
 
+async function getSessionContext(request, env, config, nowSeconds) {
+  const sessionToken = readCookie(request, SESSION_COOKIE);
+  if (!sessionToken) return null;
+
+  let sessionBytes;
+  try {
+    sessionBytes = base64UrlToBytes(sessionToken);
+  } catch {
+    return null;
+  }
+  if (sessionBytes.length !== 32) return null;
+
+  const row = await findSession(env.DB, await tokenHash(sessionBytes), nowSeconds);
+  if (!row) return null;
+  return {
+    userId: String(row.telegram_user_id),
+    csrfToken: await csrfTokenFor(sessionToken, config.csrfSecret),
+  };
+}
+
+function verifyMutation(request, config, context) {
+  if (!hasExpectedOrigin(request, config.appOrigin)) return false;
+  const provided = request.headers.get("X-Luna-CSRF");
+  if (!provided) return false;
+
+  try {
+    const providedBytes = base64UrlToBytes(provided);
+    const expectedBytes = base64UrlToBytes(context.csrfToken);
+    return (
+      providedBytes.length === 32 &&
+      expectedBytes.length === 32 &&
+      constantTimeEqual(providedBytes, expectedBytes)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function handleRequest(request, env, nowMilliseconds = Date.now()) {
   const config = parseConfig(env);
   if (!config) return errorResponse(503, "auth_unavailable");
@@ -422,6 +472,18 @@ export async function handleRequest(request, env, nowMilliseconds = Date.now()) 
   const url = new URL(request.url);
   if (url.origin !== config.appOrigin) return errorResponse(421, "host_rejected");
   const nowSeconds = Math.floor(nowMilliseconds / 1000);
+
+  if (url.pathname.startsWith("/api/cloud/")) {
+    return handleCloudRequest(request, env, config, nowSeconds, {
+      errorResponse,
+      jsonResponse,
+      readJsonBounded,
+      readBytesBounded,
+      authenticate: (incoming) => getSessionContext(incoming, env, config, nowSeconds),
+      verifyMutation: (incoming, context) => verifyMutation(incoming, config, context),
+      hasExpectedOrigin: (incoming) => hasExpectedOrigin(incoming, config.appOrigin),
+    });
+  }
 
   if (url.pathname === "/api/auth/session" && request.method === "POST") {
     return handleLogin(request, env, config, nowSeconds);

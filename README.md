@@ -49,6 +49,30 @@ python3 -m http.server 8768 --bind 127.0.0.1
 
 Нужен HTTPS или localhost для `getUserMedia`, IndexedDB, `crypto.subtle`. GitHub Pages даёт HTTPS.
 
+### R04.2 — локальный кандидат, не production
+
+В ветке кандидата есть отдельный Worker-compatible API и локальный SQLite/file-storage harness.
+Он работает только с одноразовыми синтетическими Telegram-идентичностями; реальные Telegram,
+Cloudflare bindings и пользовательские данные для проверки не нужны.
+В `?local=1` smoke UI микрофон, импорт/экспорт и передача аудио отключены; синтетический WAV
+подаётся только API-тестам.
+
+```sh
+cd "LUNA Voice Web"
+LUNA_LOCAL_SYNTHETIC=1 node --experimental-sqlite worker/local-server.mjs
+# http://127.0.0.1:8768/telegram.html?local=1
+```
+
+Для временного тестового каталога задайте `LUNA_LOCAL_DATA_DIR` вне Git-репозитория.
+По умолчанию данные записываются в
+`~/Library/Application Support/LUNA Voice Web Local` с правами `0700`/`0600`.
+Локальный сервер привязан только к `127.0.0.1`; остановите его через `Ctrl+C`.
+
+R04.2 не развёрнут и не включён в опубликованный Mini App. Локальный вход синтетический.
+Cloud STT по умолчанию выключен; тесты используют только mock Workers AI. См.
+[R04 design](docs/R04_AUTH_STORAGE_DESIGN.md) и
+[R04.2 release gates](docs/R04_2_LOCAL_CANDIDATE.md).
+
 ## ZIP-пакет
 
 ```

@@ -1,15 +1,16 @@
 # R04 — Telegram authentication and voice-data boundaries
 
-**Status:** local Worker prototype and proposed data flow; not integrated with the Mini App, deployed,
-or approved for production.
-**Date:** 2026-12-07; R04.1 passwordless review
+**Status:** R04.2 local candidate with Mini App wiring and a synthetic loopback harness; not deployed
+to Cloudflare, not tested with real D1/R2 bindings, and not approved for production.
+**Date:** 2026-12-07
 
 ## Current R03 boundary
 
-R03 remains a static GitHub Pages Mini App. Telegram `initData` is checked in browser JavaScript as
-a launch gate; this is not server-side authentication. The local browser vault remains encrypted
-with its existing device/password key. There is no account service, cloud audio API, or automatic
-sync. Existing R03 deployment and behavior are unchanged.
+The published R03 remains a static GitHub Pages Mini App. Its Telegram `initData` check in browser
+JavaScript is only a launch gate, not server-side authentication. The R04.2 source branch now wires
+the candidate Worker session and optional cloud actions into the Mini App, but GitHub Pages does not
+serve that API and no candidate changes have been deployed. Existing published R03 behavior remains
+unchanged.
 
 ## Proposed same-origin login flow
 
@@ -30,10 +31,9 @@ Same-origin Worker
 
 ## Account sign-in is not vault unlock
 
-The Telegram launch proof can support passwordless **account sign-in** once the Worker is integrated
-and deployed. It must not be used as an encryption key, and a server session must not silently
-unlock or recover this device's local vault. The current R03 app still performs client-side launch
-verification and has no server account.
+The Telegram launch proof supports passwordless **account sign-in** in the local candidate. It is
+not an encryption key, and a server session does not unlock or recover this device's local vault.
+The published R03 still has no server account.
 
 For clients where Telegram SecureStorage is unavailable, the supported fallback remains the existing
 local password flow (PBKDF2-SHA-256 + AES-256-GCM). It works without a server and keeps the key on
@@ -68,20 +68,28 @@ without SecureStorage.
 Email/SMS magic links would add a provider, server-side delivery, and cost, and would still not
 unlock the local vault by themselves; they are not selected.
 
-The current prototype is `worker/telegram-auth.mjs`; its D1 table is
-`worker/schema.sql`. The Worker itself uses Telegram's public-key signature, not `BOT_TOKEN`, and
-makes no Bot API request. The only persisted information is a hashed session token, hashed
-signed-proof identifier, Telegram numeric user ID, timestamps, and revocation state. The proof hash
-is retained long enough to prevent exchanging the same still-fresh launch proof again.
+The auth entry is `worker/telegram-auth.mjs`; its schema is `worker/schema.sql`. It uses Telegram's
+public-key signature, not `BOT_TOKEN`, and makes no Bot API request. Auth records include a hashed
+session token, hashed signed-proof identifier, Telegram numeric user ID, timestamps, and revocation
+state. The proof hash is retained long enough to prevent exchanging the same still-fresh launch
+proof again. Cloud consent history and object metadata also contain Telegram ID and timestamps.
 
 The cookie is not accepted from request parameters and the worker has no CORS response. Mutating
 requests require an exact configured `Origin`, reject cross-site `Sec-Fetch-Site`, and require a
 session-bound CSRF token. The session expires after 30 minutes. `GET /api/auth/session` re-derives a
 CSRF token so a page reload does not require reusing or replaying Telegram `initData`.
 
-The Worker currently implements only login, session lookup, and logout. It has **no voice, profile,
-audio, backup, or consent API**. Any future data endpoint must authorize every object against the
-user ID from the session, not a user ID supplied by the browser.
+The R04.2 candidate additionally implements:
+
+- versioned consent read/update with an append-only event table;
+- encrypted profile/audio upload, list, download, quotas and deletion;
+- an encrypted-only manifest (no audio or plaintext transcript);
+- bounded cloud STT using a separately consented, explicit per-recording request.
+
+Every object lookup derives ownership from the server session. The loopback harness is at
+`worker/local-server.mjs`; its temporary synthetic identity and Node SQLite/file bucket do not prove
+real D1/R2/Workers AI semantics. Details and release gates are in
+[`R04_2_LOCAL_CANDIDATE.md`](R04_2_LOCAL_CANDIDATE.md).
 
 ## Hosting and origin
 
@@ -106,12 +114,17 @@ Until then, the prototype is not wired into the live Mini App.
 
 ### Optional encrypted backup (future, separately approved)
 
-If cross-device backup is approved, encrypt each selected object in the browser **before** upload,
-use random object IDs, and store ciphertext only in R2. Keep the encryption/recovery key outside
-the server account database. The user must explicitly choose a recovery mechanism (for example,
-an offline recovery key); loss of that key must be explained as unrecoverable. Do not claim
-end-to-end encryption until backup, restore, deletion, and key rotation have been exercised on
-real devices.
+The local candidate encrypts selected objects in the browser **before** upload, uses random object
+IDs, and is designed to store ciphertext in R2. It uses the current local-vault key and does not
+upload that key. This is not yet a tested cross-device backup: key wrapping, recovery, key rotation
+and migration of SecureStorage/PBKDF2 parameters are not implemented. Loss of the original key or
+required local parameters may make the cloud ciphertext unrecoverable. Do not describe this as
+cross-device recovery or claim verified end-to-end backup until restore, deletion, recovery and key
+rotation have passed real-device tests.
+
+The existing supported manual transfer path remains an explicit ZIP export from an unlocked local
+vault followed by import into Studio. It moves selected audio in a separate package and does not
+copy/migrate the vault key.
 
 R2 object names must not contain profile names, filenames, Telegram IDs, or other direct identifiers.
 The server must derive the user's namespace from the authenticated session. Per-object authorization,
@@ -120,11 +133,14 @@ bucket or enabling writes.
 
 ### Optional cloud speech processing (future, separately approved)
 
-Cloud STT or synthesis receives voice content outside the device. Client-side encryption cannot
-remain end-to-end through inference: the inference service must be able to process the audio or
-reference in plaintext in its execution environment. Describe this plainly in the consent screen,
-limit retention, and do not infer consent from recording, local synthesis, ZIP import, or cloud
-backup consent.
+Cloud STT receives voice content outside the device. Client-side encryption cannot remain
+end-to-end through inference: the inference service processes WAV in plaintext in its execution
+environment. The candidate warns and requires a distinct consent plus a confirmation on every
+recording, limits WAV size to 10 MiB and uses a global 600-second/20-request UTC daily limiter.
+Current Workers AI documentation says standard Whisper inference is zero-data-retention and that
+Customer Content is not used for model training; operational metadata remains, and this does not
+cover content deliberately persisted by the app. Do not infer cloud consent from recording, local
+synthesis, ZIP import or encrypted-backup consent.
 
 Training is another separate purpose. It stays off unless the speaker explicitly approves the
 specific dataset, model, provider, cost ceiling, and retention/deletion plan.
@@ -186,16 +202,27 @@ Run:
 node --test tests/r04-worker-auth.test.mjs tests/tg-auth.test.js
 ```
 
-The new Worker tests use synthetic Ed25519 keys and an in-memory D1-shaped mock. They cover valid
-exchange, replay, tampering, wrong bot, duplicate fields, stale/future proof, origin rejection,
-cookie attributes, logout/CSRF, expiry, request-size limits, and fail-closed configuration. They do
-not prove Cloudflare D1 transaction/concurrency semantics, the production Telegram public key, the
-Telegram client cookie behavior, or a deployed Worker. No Wrangler config, D1 database, Worker,
-secret, route, or DNS record was created.
+The auth suite uses synthetic Ed25519 keys and a D1-shaped mock. The new local API suite runs
+handlers through Node SQLite and a file object store with synthetic identities, WAV and mocked AI.
+The browser-client regression checks that a still-valid cookie for a previous Telegram ID is
+replaced instead of being reused. Cloud responses are bound to that account ID to reject stale-tab
+reads; ciphertext v2 authenticates object type and take ID and checks restored WAV SHA-256. Together
+the tests cover session/replay, CSRF/Origin, account mismatch, consent version, IDOR, ciphertext
+upload/download, per-account quota, revoke, single/bulk delete, safe export, STT limits and private
+local file modes.
+The Chromium smoke test checked synthetic sign-in, a password-based vault, loopback `Secure` cookie,
+and consent toggle/revoke.
 
-Before production, add real Worker/D1 integration tests, concurrent replay tests, rate limiting,
-retention/cleanup validation, migration/recovery tests, UI integration, and owner-operated Telegram
-iOS/Android acceptance. The production secret `CSRF_HMAC_KEY` has not been generated or stored.
+They do **not** prove Cloudflare D1 transaction/concurrency semantics, R2 behavior, production
+Telegram public key/session-cookie behavior, real Workers AI, Russian speech quality or a deployed
+Worker. No Wrangler config, D1 database, R2 bucket, Worker deployment, production secret, route or
+DNS record was created. Cloudflare billing usage remained unavailable (`403 Forbidden`).
+
+Before production, obtain billing/usage and owner approval; add real Worker/D1/R2 integration and
+concurrency/failure tests, abuse/rate controls, global R2 cost ceilings, retention and complete
+account-erasure semantics; review the production origin and recovery model; complete independent
+security review and owner-operated Telegram iOS/Android/Desktop acceptance. The production
+`CSRF_HMAC_KEY` has not been generated or stored. See the candidate release gates for the full list.
 
 ## References
 

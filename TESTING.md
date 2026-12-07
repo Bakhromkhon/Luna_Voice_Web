@@ -1,4 +1,4 @@
-# Тестирование R02.2
+# Тестирование R02.2 и R04.2 candidate
 
 ## Что проверено
 
@@ -22,6 +22,13 @@
 | Telegram Mini App: password fallback, неверный пароль, повторный вход | Chromium | ✅ |
 | Telegram initData Ed25519: официальный sample, tamper, expiry, wrong bot_id | Node | ✅ |
 | Telegram ZIP import в текущий профиль, checksums/SHA-256 | Chromium + mock WebApp | ✅ |
+| R04.2 loopback sign-in, `Secure` cookie, synthetic account and static-source denylist | Chromium + local Node/SQLite | ✅ |
+| R04.2 client rejects a stale server cookie after Telegram account switch | Node client regression | ✅ |
+| Consent version/CSRF/origin, per-user ownership/IDOR, ciphertext upload/download/decrypt | Node 24 + local Node/SQLite/file store | ✅ |
+| Per-account object/byte quotas, consent revoke, individual/bulk deletion, safe manifest | Node 24 + local Node/SQLite/file store | ✅ |
+| Cloud STT consent, invalid WAV, 10 MB limit, global daily cap, no audio persistence | Node 24 + mocked AI binding | ✅ |
+| Local R04.2 UI boot, server session, password vault, separate cloud consent toggle | Chromium + local synthetic API | ✅ |
+| Real Cloudflare Worker/D1/R2/Workers AI bindings and production origin | Not provisioned | ⛔ blocked: billing/quota access and owner approval |
 | Telegram Mini App в реальном Telegram Desktop | физический Telegram | ⛔ не засчитано: агенту запрещено взаимодействие; проверяет владелец |
 | Telegram Mini App на реальном iPhone/Android | физическое устройство | ⏳ проверяет владелец |
 | WebKit (Safari engine) загрузка/UI | Playwright WebKit | ⚠️ частично |
@@ -37,6 +44,9 @@
 - В WebKit синтетический медиапоток не дал сэмплов в тестовой среде; это ограничение эмуляции. UI и IndexedDB проверялись отдельно. Реальный Safari iOS требует проверки владельцем.
 - ZIP проверялся через `unzip`, manifest, `checksums.sha256` и SHA-256; импорт — через API локальной Studio, включая откат при ошибке.
 - Пароль в тестах — только тестовый; реальные пароли и записи в репозиторий не попадают.
+- R04.2 использует Node 24 `node:sqlite` с experimental warning. Это локальный handler/harness test,
+  а не Cloudflare runtime. В тесте записи R2 имитирует файловый bucket; Workers AI — mock, поэтому
+  речь не передаётся модели.
 
 ## Ручной сценарий для владельца
 
@@ -49,6 +59,28 @@
 7. Перенесите ZIP на Mac, откройте локальную LUNA Voice Studio → «Голоса» → «Импорт веб-пакета».
 8. Проверьте, что профиль, аудио, расшифровки и согласия появились. Опасные разрешения (клонирование, обучение, публикация, коммерция) Studio должна запросить заново.
 
+### Локальный R04.2 synthetic smoke test
+
+1. Выполните команду запуска из [README](README.md#r042--локальный-кандидат-не-production) и откройте
+   `http://127.0.0.1:8768/telegram.html?local=1`.
+2. Используйте синтетический профиль и тестовый пароль; это не Telegram account.
+3. Проверьте автоматический серверный sign-in и отдельно разблокируйте/создайте парольный локальный vault.
+4. В профиле включите и отзовите `Зашифрованная копия`; подтвердите, что серверный consent меняется,
+   а локальный vault остаётся доступен.
+5. Не записывайте реальный голос, не вводите реальные данные и не включайте cloud STT.
+6. Остановите сервер `Ctrl+C`; данные по умолчанию остаются в Application Support и не удаляются
+   автоматически. Для изолированного прогона задайте собственный временный `LUNA_LOCAL_DATA_DIR`.
+
+Автотесты R04.2:
+
+```sh
+node --test tests/*.test.js tests/*.test.mjs
+```
+
 ## Ограничения
 
-Нет автоматического STT/TTS, нет серверной синхронизации, нет гарантии вечного хранения в браузере. Пароль не восстанавливается. Публикация и коммерция по умолчанию выключены. Реальные iPhone/Android ещё не проверены.
+Опубликованный R03 по-прежнему не имеет серверной синхронизации и автоматического STT/TTS. R04.2 —
+неразвёрнутый кандидат: локальный harness проверяет handlers, но не реальные Cloudflare bindings,
+production-origin, Telegram cookies, устройства или Workers AI качество. Облачный ключ не
+переносится; потеря локального ключа/параметров может сделать копию невосстановимой. Пароль не
+восстанавливается. Публикация и коммерция по умолчанию выключены.

@@ -10,6 +10,7 @@
   const STORE = window.LunaTgStore;
   const AUDIO = window.LunaTgAudio;
   const PACKAGE = window.LunaPackage;
+  const CLOUD = window.LunaCloudApi;
 
   const BOT_ID = 9061426626;
   const BOT_USERNAME = "LunaFlowAssistantBot";
@@ -73,10 +74,42 @@
     micError: "",
     session: null,
     lastRenderedRoute: "",
+    cloudAccount: null,
+    cloudStatus: "offline",
+    cloudConsents: {},
+    cloudAudio: [],
+    cloudQuota: null,
+    cloudProfilePresent: false,
+    cloudIndex: [],
+    cloudError: "",
+    localDemo: false,
+    cloudRevocationPending: false,
   };
 
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+  const consentChannel = typeof BroadcastChannel === "function"
+    ? new BroadcastChannel("luna-voice-consent-v1")
+    : null;
+  consentChannel?.addEventListener("message", (event) => {
+    if (
+      event.data?.type !== "local-consent-revoked" ||
+      String(event.data.userId) !== String(state.userId)
+    ) return;
+    state.cloudRevocationPending = true;
+    if (state.profile) {
+      state.profile = {
+        ...state.profile,
+        consent: {
+          ...state.profile.consent,
+          record_store: false,
+          process_audio: false,
+        },
+        revokedAt: event.data.revokedAt || new Date().toISOString(),
+      };
+    }
+    render();
+  });
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const uuid = () => crypto.randomUUID ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
     const r = Math.random() * 16 | 0;
@@ -441,6 +474,10 @@
     state.profile = state.profiles[0] || null;
     state.session = await state.store.metaGet("session", null);
     state.lastExport = await state.store.metaGet("lastExport", null);
+    const cloudIndex = await state.store.metaGet("cloudIndex", []);
+    state.cloudIndex = Array.isArray(cloudIndex) ? cloudIndex : [];
+    state.cloudRevocationPending =
+      (await state.store.metaGet("cloudRevocationPending", false)) === true;
     state.route = ["record", "voice", "library", "profile"].includes(state.session?.route) ? state.session.route : "record";
     state.mode = ["talk", "read", "interview"].includes(state.session?.mode) ? state.session.mode : "talk";
     state.cursors = { talk: 0, read: 0, interview: 0, ...(state.session?.cursors || {}) };
@@ -448,6 +485,11 @@
     state.gate = false;
     if (!state.profile) renderOnboarding();
     else render();
+    if (state.cloudAccount) {
+      refreshCloudState().then(() => {
+        if (state.route === "profile" && !state.sheet) render();
+      }).catch(() => {});
+    }
   }
 
   async function resolveKey() {
@@ -578,7 +620,7 @@
       ${gateBrand()}
       <span class="eyebrow">Первый запуск</span>
       <h1>Привет, ${esc(String(state.user.first_name || name))}.</h1>
-      <p>Это ваша личная голосовая студия. Записи остаются на устройстве и шифруются ${secure ? "ключом из SecureStorage Telegram" : "паролем"}. Публикация и коммерция по умолчанию выключены.</p>
+      <p>По умолчанию записи остаются на устройстве и шифруются ${secure ? "ключом из SecureStorage Telegram" : "паролем"}. Публикация и коммерция по умолчанию выключены.</p>
       <form data-form="onboard" class="mt-16">
         <div class="field"><label for="onboard-name">Как вас называть в профиле</label><input class="input" id="onboard-name" value="${esc(name)}" maxlength="80" required></div>
         <div class="mt-12">
@@ -591,7 +633,7 @@
         <div class="notice bad mt-12" id="onboard-error" role="alert" hidden></div>
         <button class="btn primary block mt-16 onboard-cta" type="submit">Начать</button>
       </form>
-      <p class="tiny mt-16">Нажимая «Начать», вы подтверждаете добровольное участие. Данные не отправляются в Telegram-чаты или на сервер. <a href="./PRIVACY.md" target="_blank" rel="noopener">Политика приватности</a>.</p>
+      <p class="tiny mt-16">Нажимая «Начать», вы подтверждаете добровольное участие. Голосовые записи не отправляются автоматически. При серверном входе Telegram ID и технические данные сессии передаются серверу; передача аудио или профиля в облако требует отдельного разрешения и действия. <a href="./PRIVACY.md" target="_blank" rel="noopener">Политика приватности</a>.</p>
     </div>`);
   }
 
@@ -673,15 +715,25 @@
     const seconds = totalSeconds();
     const recent = state.takes.slice(0, 3);
     const isRecording = state.recording;
-    const orb = state.saving
+    const orb = state.localDemo
+      ? `<button class="record-orb" type="button" disabled aria-label="Запись выключена">${icon("mic")}</button>`
+      : state.saving
       ? `<button class="record-orb" type="button" disabled aria-label="Сохранение">${icon("check")}</button>`
       : `<button class="record-orb ${isRecording ? "recording" : ""}" type="button" data-action="${isRecording ? "stop-record" : "start-record"}" ${state.starting ? "disabled" : ""} aria-label="${isRecording ? "Остановить запись" : "Начать запись"}">${icon(isRecording ? "stop" : "mic")}</button>`;
-    const orbHint = state.saving ? "Сохраняю запись…" : state.starting ? "Открываю микрофон…" : isRecording ? "Идёт запись · нажмите, чтобы остановить" : "Нажмите, чтобы записать";
+    const orbHint = state.localDemo
+      ? "Микрофон отключён в синтетическом smoke test"
+      : state.saving
+        ? "Сохраняю запись…"
+        : state.starting
+          ? "Открываю микрофон…"
+          : isRecording
+            ? "Идёт запись · нажмите, чтобы остановить"
+            : "Нажмите, чтобы записать";
     return `${topbar()}
       <section class="greeting">
         <span class="eyebrow">${isRecording ? "Запись" : "Голосовая студия"}</span>
         <h1>${isRecording ? "Говорите." : `Привет, ${esc(String(state.user.first_name || displayName(state.user)))}.`}</h1>
-        <p>${isRecording ? "Не закрывайте Mini App. Запись остановится сама на лимите." : "Записывайте голос, слушайте и сохраняйте. Всё остаётся на устройстве."}</p>
+        <p>${state.localDemo ? "В локальном synthetic smoke test запись и импорт аудио отключены." : isRecording ? "Не закрывайте Mini App. Запись остановится сама на лимите." : "Записывайте голос, слушайте и сохраняйте. Всё остаётся на устройстве."}</p>
       </section>
       <section class="hero">
         <div class="mode-seg">${Object.keys(MODES).map((mode) => `<button type="button" class="mode-btn ${state.mode === mode ? "active" : ""}" data-action="set-mode" data-mode="${mode}">${MODES[mode].short}</button>`).join("")}</div>
@@ -700,7 +752,9 @@
         <div class="section-head"><h2>Последние записи</h2><button class="link" data-action="nav" data-route="library">Вся библиотека</button></div>
         ${recent.length ? `<div class="recent">${recent.map((take) => `<div class="recent-row"><div class="grow"><div class="recent-title">${esc(take.transcript || take.taskText || "Свободная речь")}</div><div class="recent-sub">${esc(MODES[take.mode]?.title || take.mode)} · ${fmtClock(take.duration)} · ${fmtDate(take.createdAt)}</div></div>${statusBadge(take)}</div>`).join("")}</div>` : `<div class="empty"><div class="empty-icon">${icon("wave")}</div><h3>Пока тихо</h3><p>Первая запись появится здесь сразу после остановки.</p></div>`}
       </section>
-      ${isRecording ? "" : `<div class="notice mt-16">${icon("shield")}<div>Аудио хранится зашифрованным на устройстве. Telegram не получает ZIP автоматически.</div></div>`}`;
+      ${state.localDemo
+        ? `<div class="notice warn mt-16">${icon("shield")}<div>Синтетический аккаунт и парольный vault; микрофон, импорт и передача аудио отключены. API работает только на loopback.</div></div>`
+        : isRecording ? "" : `<div class="notice mt-16">${icon("shield")}<div>Аудио хранится зашифрованным на устройстве. Telegram не получает ZIP автоматически.</div></div>`}`;
   }
 
   function renderTask(task) {
@@ -740,7 +794,7 @@
         <div class="kv"><span>Ключ</span><b>${state.keyMode === "secure" ? "SecureStorage Telegram" : "Пароль"}</b></div>
         <div class="consent-grid">${CONSENT_ORDER.map((key) => `<span class="consent-chip ${profile.consent[key] ? "on" : ""}">${esc(CONSENT_SHORT[key])}</span>`).join("")}</div>
         ${profile.revokedAt ? `<div class="notice bad mt-12">${icon("alert")}<div>Согласие отозвано ${esc(fmtDate(profile.revokedAt))}. Запись, прослушивание, импорт и экспорт недоступны. Можно удалить записи или выдать разрешения заново.</div></div>` : ""}
-        <div class="row mt-16"><button class="btn primary grow" data-action="open-export" ${processingAllowed() ? "" : "disabled"}>${icon("archive")} Скачать ZIP</button><button class="btn ghost" data-action="open-consent">${icon("shield")} Разрешения</button></div><button class="btn ghost block mt-8" data-action="import-package" ${processingAllowed() ? "" : "disabled"}>${icon("download")} Импорт ZIP из веб-версии</button>
+      <div class="row mt-16"><button class="btn primary grow" data-action="open-export" ${processingAllowed() && !state.localDemo ? "" : "disabled"}>${icon("archive")} Скачать ZIP</button><button class="btn ghost" data-action="open-consent">${icon("shield")} Разрешения</button></div><button class="btn ghost block mt-8" data-action="import-package" ${processingAllowed() && !state.localDemo ? "" : "disabled"}>${icon("download")} Импорт ZIP из веб-версии</button>
       </div>
       <div class="panel"><h3>Что дальше</h3><div class="kv"><span>Перенос в Studio</span><b>ZIP → Голоса → Импорт</b></div><div class="kv"><span>Последний экспорт</span><b>${state.lastExport ? fmtDate(state.lastExport) : "ещё не было"}</b></div><div class="notice mt-12">${icon("info")}<div>ZIP содержит голосовые данные. Передавайте его только в защищённое место.</div></div></div>`;
   }
@@ -762,13 +816,446 @@
     return `<article class="take-card"><div class="between"><div class="grow"><div class="take-title">${esc(take.transcript || take.taskText || "Свободная речь")}</div><div class="take-sub"><span>${esc(MODES[take.mode]?.title || take.mode)}</span><span>·</span><span>${fmtClock(take.duration)}</span><span>·</span><span>${fmtDate(take.createdAt)}</span>${statusBadge(take)}</div></div></div><div class="player mt-8" data-player="${esc(take.id)}"></div><div class="take-actions">${take.status !== "accepted" ? `<button class="btn sm primary" data-action="accept-take" data-id="${esc(take.id)}">${icon("check")} Принять</button>` : ""}<button class="btn sm ghost" data-action="edit-transcript" data-id="${esc(take.id)}">${icon("edit")} Текст</button><button class="btn sm ghost" data-action="delete-take" data-id="${esc(take.id)}" aria-label="Удалить">${icon("trash")}</button></div></article>`;
   }
 
+  async function refreshCloudState() {
+    if (!CLOUD || !state.cloudAccount) return;
+    try {
+      const [consentState, library, exportManifest] = await Promise.all([
+        CLOUD.getConsents(),
+        CLOUD.listAudio(),
+        CLOUD.safeExport(),
+      ]);
+      state.cloudConsents = Object.fromEntries(
+        (consentState.consents || []).map((item) => [item.purpose, item]),
+      );
+      state.cloudAudio = Array.isArray(library.audio) ? library.audio : [];
+      state.cloudQuota = library.quota || null;
+      state.cloudProfilePresent = exportManifest.profile?.present === true;
+      if (
+        state.cloudRevocationPending &&
+        !["cloud_backup", "cloud_stt"].some((purpose) => state.cloudConsents[purpose]?.enabled)
+      ) {
+        state.cloudRevocationPending = false;
+        await state.store.metaSet("cloudRevocationPending", false);
+      }
+      state.cloudStatus = "connected";
+      state.cloudError = "";
+    } catch (error) {
+      if (!clearCloudSession(error)) {
+        state.cloudStatus = "connected";
+        state.cloudError = error?.code || error?.message || "cloud_unavailable";
+      }
+    }
+  }
+
+  async function localCloudAudioAllowed() {
+    if (state.localDemo || !state.store || !state.profile) return false;
+    try {
+      const [profile, pending] = await Promise.all([
+        state.store.get("profiles", state.profile.id),
+        state.store.metaGet("cloudRevocationPending", false),
+      ]);
+      if (!profile) return false;
+      state.profile = profile;
+      state.profiles = state.profiles.map((item) => item.id === profile.id ? profile : item);
+      state.cloudRevocationPending = pending === true;
+      return !state.cloudRevocationPending && processingAllowed();
+    } catch {
+      return false;
+    }
+  }
+
+  function clearCloudSession(error) {
+    if (error?.status === 401 || error?.code === "account_mismatch") {
+      state.cloudAccount = null;
+      state.cloudStatus = "signed_out";
+      state.cloudConsents = {};
+      state.cloudAudio = [];
+      state.cloudQuota = null;
+      state.cloudProfilePresent = false;
+      state.cloudError = "";
+      return true;
+    }
+    return false;
+  }
+
+  function cloudConsentEnabled(purpose) {
+    return state.cloudConsents[purpose]?.enabled === true &&
+      state.cloudConsents[purpose]?.version === CLOUD?.CONSENT_VERSIONS?.[purpose];
+  }
+
+  function cloudAudioActionsAllowed() {
+    return processingAllowed() && !state.localDemo && !state.cloudRevocationPending;
+  }
+
+  function cloudTakeMetadata(take) {
+    return {
+      id: take.id,
+      profileId: take.profileId,
+      mode: take.mode,
+      promptId: take.promptId,
+      taskText: String(take.taskText || "").slice(0, 2000),
+      question: String(take.question || "").slice(0, 2000),
+      transcript: String(take.transcript || "").slice(0, 20_000),
+      transcriptConfirmed: take.transcriptConfirmed === true,
+      status: take.status,
+      mime: "audio/wav",
+      bytes: Number(take.bytes) || 0,
+      duration: Number(take.duration) || 0,
+      sampleRate: Number(take.sampleRate) || 0,
+      channels: Number(take.channels) || 1,
+      bitDepth: Number(take.bitDepth) || 16,
+      capturePath: String(take.capturePath || ""),
+      peaks: Array.isArray(take.peaks) ? take.peaks.slice(0, 400) : [],
+      quality: take.quality || null,
+      createdAt: String(take.createdAt || ""),
+      updatedAt: String(take.updatedAt || ""),
+      appVersion: APP_VERSION,
+      sha256: String(take.sha256 || ""),
+    };
+  }
+
+  function validCloudIndex(value) {
+    if (!value || value.v !== 1 || !Array.isArray(value.entries) || value.entries.length > 200) {
+      return [];
+    }
+    return value.entries.filter((entry) => {
+      const take = entry?.take;
+      return typeof entry?.cloudId === "string" &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(entry.cloudId) &&
+        typeof take?.id === "string" &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(take.id) &&
+        typeof take.sha256 === "string" &&
+        /^[0-9a-f]{64}$/i.test(take.sha256) &&
+        Object.hasOwn(MODES, take.mode) &&
+        ["draft", "accepted", "superseded", "rejected"].includes(take.status) &&
+        Number.isFinite(Number(take.duration)) &&
+        Number(take.duration) >= 0 &&
+        Number(take.duration) <= 300;
+    }).map((entry) => ({ cloudId: entry.cloudId, take: cloudTakeMetadata(entry.take) }));
+  }
+
+  async function syncCloudBackup() {
+    if (state.localDemo) {
+      notify("В синтетическом smoke test передача аудио отключена", "warn");
+      return;
+    }
+    if (state.cloudRevocationPending) {
+      notify("Сначала подтвердите отзыв облачных разрешений при подключении к серверу", "warn");
+      return;
+    }
+    if (!processingAllowed()) {
+      notify("Локальные разрешения отозваны: облачная синхронизация заблокирована", "warn");
+      return;
+    }
+    if (!state.cloudAccount || !cloudConsentEnabled("cloud_backup")) {
+      notify("Сначала отдельно разрешите зашифрованную облачную копию", "warn");
+      return;
+    }
+    if (!await localCloudAudioAllowed()) {
+      notify("Локальное разрешение отозвано: облачная синхронизация заблокирована", "warn");
+      return;
+    }
+    const candidates = state.takes.filter((take) => take.status === "accepted");
+    if (!candidates.length && !state.cloudAudio.length) {
+      notify("Нет принятых записей для синхронизации", "warn");
+      return;
+    }
+    if (!await showConfirm(
+      `Синхронизировать ${candidates.length} принятых записей? WAV, расшифровки, тексты ` +
+      "заданий/вопросов и показатели качества будут " +
+      "зашифрованы на устройстве ключом этого хранилища. Сервер также сохранит Telegram ID " +
+      "аккаунта, размеры, случайные ID, SHA-256 и даты загрузки. Ключ не передаётся; перенос " +
+      "ключа на другое устройство не настроен.",
+    )) return;
+
+    setBusy(true, "Синхронизирую зашифрованные записи…");
+    try {
+      let remote = null;
+      try {
+        remote = await CLOUD.getProfile(state.key, state.cloudAccount.userId);
+      } catch (error) {
+        if (!(error?.status === 404)) throw error;
+      }
+      const remoteIndex = validCloudIndex(remote);
+      const localIndex = validCloudIndex({ v: 1, entries: state.cloudIndex });
+      const currentLibrary = await CLOUD.listAudio();
+      const availableIds = new Set((currentLibrary.audio || []).map((item) => item.id));
+      const merged = new Map();
+      for (const entry of [...remoteIndex, ...localIndex]) {
+        if (availableIds.has(entry.cloudId)) merged.set(entry.take.id, entry);
+      }
+      state.cloudIndex = [...merged.values()];
+
+      for (const entry of state.cloudIndex) {
+        if (state.takes.some((take) => take.id === entry.take.id)) continue;
+        if (!await localCloudAudioAllowed()) throw new Error("local_cloud_consent_revoked");
+        const bytes = await CLOUD.getAudio(
+          entry.cloudId,
+          state.key,
+          entry.take.id,
+          state.cloudAccount.userId,
+        );
+        if (await sha256Hex(bytes) !== entry.take.sha256) {
+          throw new Error("cloud_integrity_error");
+        }
+        const restored = {
+          ...entry.take,
+          blob: new Blob([bytes], { type: "audio/wav" }),
+          bytes: bytes.byteLength,
+        };
+        await state.store.putTake(restored);
+        const { blob, ...metadata } = restored;
+        state.takes.push(metadata);
+      }
+
+      let uploaded = 0;
+      for (const take of candidates) {
+        if (!await localCloudAudioAllowed()) throw new Error("local_cloud_consent_revoked");
+        const existing = state.cloudIndex.find((entry) => entry.take.id === take.id);
+        if (existing && availableIds.has(existing.cloudId)) {
+          existing.take = cloudTakeMetadata(take);
+          continue;
+        }
+        const blob = await state.store.getAudio(take.id);
+        if (!blob) continue;
+        const audioBytes = new Uint8Array(await blob.arrayBuffer());
+        take.sha256 = await sha256Hex(audioBytes);
+        await state.store.put("takes", take);
+        const result = await CLOUD.putAudio(
+          audioBytes,
+          state.key,
+          take.id,
+          state.cloudAccount.userId,
+        );
+        const entry = { cloudId: result.audio.id, take: cloudTakeMetadata(take) };
+        state.cloudIndex = [
+          ...state.cloudIndex.filter((item) => item.take.id !== take.id),
+          entry,
+        ].slice(0, 200);
+        availableIds.add(entry.cloudId);
+        uploaded += 1;
+        await state.store.metaSet("cloudIndex", state.cloudIndex);
+      }
+      if (!await localCloudAudioAllowed()) throw new Error("local_cloud_consent_revoked");
+      await CLOUD.putProfile(
+        { v: 1, entries: state.cloudIndex },
+        state.key,
+        state.cloudAccount.userId,
+      );
+      await state.store.metaSet("cloudIndex", state.cloudIndex);
+      await refreshCloudState();
+      state.takes.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      render();
+      notify(`Синхронизация завершена: ${uploaded} новых, ${state.cloudIndex.length} в облаке`);
+    } catch (error) {
+      if (clearCloudSession(error)) render();
+      const message = error?.code === "consent_required"
+        ? "Разрешение на облачную копию отозвано."
+        : error?.code === "quota_exceeded"
+          ? "Достигнут лимит облачной копии. Удалите часть данных."
+          : error?.message === "cloud_integrity_error"
+            ? "Облачная запись не прошла проверку целостности."
+            : error?.message === "local_cloud_consent_revoked"
+              ? "Локальное разрешение отозвано в другой вкладке; синхронизация остановлена."
+              : error?.name === "OperationError"
+                ? "Ключ не совпадает или связь облачной записи повреждена."
+                : "Не удалось синхронизировать. Локальные записи не изменены.";
+      notify(message, "err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function downloadCloudManifest() {
+    try {
+      const manifest = await CLOUD.safeExport();
+      const blob = new Blob([JSON.stringify(manifest, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "luna-cloud-encrypted-manifest.json";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 6000);
+      notify("Скачан манифест: в нём нет аудио и расшифровок", "warn");
+    } catch (error) {
+      if (clearCloudSession(error)) render();
+      notify("Не удалось скачать манифест. Локальные данные не затронуты.", "err");
+    }
+  }
+
+  async function deleteCloudBackup() {
+    const confirmed = await showConfirm(
+      "Удалить все зашифрованные записи и метаданные с сервера? " +
+      "Локальные записи останутся на этом устройстве.",
+    );
+    if (!confirmed) return;
+    setBusy(true, "Удаляю облачные копии…");
+    try {
+      await CLOUD.deleteLibrary();
+      state.cloudIndex = [];
+      await state.store.metaSet("cloudIndex", []);
+      await refreshCloudState();
+      render();
+      notify("Зашифрованные облачные копии удалены", "warn");
+    } catch (error) {
+      if (clearCloudSession(error)) render();
+      notify("Не удалось удалить облачные копии. Попробуйте ещё раз.", "err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function changeCloudConsent(input) {
+    if (!state.cloudAccount) {
+      input.checked = false;
+      render();
+      notify("Серверный аккаунт недоступен", "warn");
+      return;
+    }
+    const purpose = input.dataset.cloudConsent;
+    const enabled = input.checked;
+    if (enabled) {
+      const localConsentValid = state.localDemo
+        ? processingAllowed() && !state.cloudRevocationPending
+        : await localCloudAudioAllowed();
+      if (!localConsentValid) {
+        input.checked = false;
+        render();
+        notify("Сначала отдельно выдайте необходимые разрешения локальному профилю", "warn");
+        return;
+      }
+      if (state.cloudRevocationPending) {
+        input.checked = false;
+        render();
+        notify("Сначала подтвердите отзыв предыдущих облачных разрешений", "warn");
+        return;
+      }
+      const explanation = purpose === "cloud_backup"
+        ? "Разрешить отправку выбранных WAV, расшифровок, текстов заданий/вопросов и показателей " +
+          "качества на сервер? " +
+          "Содержимое шифруется в браузере ключом локального хранилища. Сервер также хранит " +
+          "Telegram ID, случайные ID, размеры, SHA-256 и даты; ключ не передаётся. " +
+          "Перенос ключа на другое устройство не настроен."
+        : "Разрешить отдельные запросы облачной расшифровки? При каждом запросе WAV " +
+          "передаётся провайдеру в открытом виде; текст вернётся как неподтверждённое предложение.";
+      if (!await showConfirm(explanation)) {
+        input.checked = false;
+        render();
+        return;
+      }
+      const stillAllowed = state.localDemo
+        ? processingAllowed() && !state.cloudRevocationPending
+        : await localCloudAudioAllowed();
+      if (!stillAllowed) {
+        input.checked = false;
+        render();
+        notify("Разрешение локального профиля отозвано в другой вкладке", "warn");
+        return;
+      }
+    }
+
+    setBusy(true, enabled ? "Сохраняю отдельное разрешение…" : "Отзываю разрешение…");
+    try {
+      await CLOUD.setConsent(purpose, enabled);
+      await refreshCloudState();
+      render();
+      notify(enabled ? "Отдельное облачное разрешение сохранено" : "Облачное разрешение отозвано", enabled ? "ok" : "warn");
+    } catch (error) {
+      if (clearCloudSession(error)) render();
+      input.checked = !enabled;
+      render();
+      notify("Не удалось сохранить разрешение на сервере", "err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cloudSttTake(id) {
+    if (state.localDemo) {
+      notify("Облачная расшифровка отключена в синтетическом smoke test", "warn");
+      return;
+    }
+    if (state.cloudRevocationPending) {
+      notify("Сначала подтвердите отзыв облачных разрешений при подключении к серверу", "warn");
+      return;
+    }
+    if (!await localCloudAudioAllowed()) {
+      notify("Локальные разрешения отозваны: облачная расшифровка заблокирована", "warn");
+      return;
+    }
+    const take = state.takes.find((item) => item.id === id);
+    if (!take || !state.cloudAccount || !cloudConsentEnabled("cloud_stt")) {
+      notify("Облачная расшифровка отдельно не разрешена", "warn");
+      return;
+    }
+    if (!await showConfirm(
+      "Передать этот WAV в Cloudflare Workers AI для расшифровки? " +
+      "Аудио будет обработано в облаке открытым для модели; результат вернётся как черновик. " +
+      "Ничего не станет принятым без вашей проверки.",
+    )) return;
+    setBusy(true, "Отправляю WAV на облачную расшифровку…");
+    try {
+      const blob = await state.store.getAudio(id);
+      if (!blob) throw new Error("audio_missing");
+      if (blob.size > 10 * 1024 * 1024) {
+        notify("WAV больше 10 МБ. Выберите более короткую запись.", "warn");
+        return;
+      }
+      if (!await localCloudAudioAllowed()) {
+        notify("Локальное разрешение отозвано в другой вкладке; запрос отменён", "warn");
+        return;
+      }
+      const result = await CLOUD.transcribeWav(blob);
+      take.transcript = result.text;
+      take.transcriptConfirmed = false;
+      take.updatedAt = new Date().toISOString();
+      await state.store.put("takes", take);
+      state.sheet = { type: "review", takeId: id };
+      render();
+      notify("Черновик расшифровки готов. Проверьте каждое слово.", "warn");
+    } catch (error) {
+      if (clearCloudSession(error)) render();
+      const message = error?.code === "consent_required"
+        ? "Разрешение на облачную обработку отозвано."
+        : error?.code === "stt_unavailable"
+          ? "Облачный STT не включён на сервере."
+          : error?.code === "stt_daily_limit"
+            ? "Достигнут дневной лимит облачной расшифровки."
+            : error?.code === "body_too_large"
+              ? "WAV больше 10 МБ. Выберите более короткую запись."
+              : "Не удалось получить расшифровку.";
+      notify(message, "err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function profileScreen() {
     const secure = state.keyMode === "secure";
+    const connected = !!state.cloudAccount;
+    const backupEnabled = cloudConsentEnabled("cloud_backup");
+    const sttEnabled = cloudConsentEnabled("cloud_stt");
+    const quota = state.cloudQuota;
+    const cloudAudioBytes = state.cloudAudio.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0);
     return `${topbar()}
-      <section class="greeting"><span class="eyebrow">Аккаунт</span><h1>Профиль</h1><p>Telegram подтверждает запуск. Голосовые данные остаются локальными.</p></section>
-      <div class="panel"><h2>${esc(displayName(state.user))}</h2><div class="tiny muted">@${esc(state.user.username || "telegram")} · ID ${esc(state.userId)}</div><div class="kv mt-8"><span>Запуск</span><b>подпись Telegram проверена</b></div><div class="kv"><span>Хранилище</span><b>${secure ? "SecureStorage · Keychain/Keystore" : "Пароль · PBKDF2"}</b></div><div class="kv"><span>Шифрование</span><b>AES-256-GCM</b></div><div class="kv"><span>Сервер</span><b>нет</b></div></div>
-      <div class="panel"><h3>Действия</h3><button class="btn primary block mt-8" data-action="open-export" ${processingAllowed() ? "" : "disabled"}>${icon("archive")} Скачать ZIP</button><button class="btn ghost block mt-8" data-action="import-package" ${processingAllowed() ? "" : "disabled"}>${icon("download")} Импорт ZIP из веб-версии</button>${tg?.isVersionAtLeast?.("8.0") ? `<button class="btn ghost block mt-8" data-action="add-home">${icon("home")} Добавить на главный экран</button>` : ""}<button class="btn ghost block mt-8" data-action="open-browser">${icon("info")} Открыть браузерную версию</button><button class="btn danger block mt-8" data-action="delete-data">${icon("trash")} Удалить локальные данные</button></div>
-      <div class="panel"><h3>Границы</h3><p class="tiny muted mt-8"><a href="./PRIVACY.md" target="_blank" rel="noopener">Политика приватности</a>. Это клиентская проверка initData по публичному ключу Telegram, а не серверная авторизация. Автоматического STT, TTS, синхронизации и отправки аудио в Telegram нет. ZIP не подписан.</p><div class="notice mt-12">${icon("lock")}<div>${secure ? "Ключ хранится в защищённом хранилище Telegram на этом устройстве." : "Ключ выводится из пароля и существует только в памяти вкладки."}</div></div></div>`;
+      <section class="greeting"><span class="eyebrow">Аккаунт</span><h1>Профиль</h1><p>Вход в аккаунт и ключ локального хранилища — разные вещи.</p></section>
+      <div class="panel"><h2>${esc(displayName(state.user))}</h2><div class="tiny muted">@${esc(state.user.username || "telegram")} · ID ${esc(state.userId)}</div><div class="kv mt-8"><span>Запуск</span><b>подпись Telegram проверена</b></div><div class="kv"><span>Серверный вход</span><b>${connected ? "подтверждён сервером" : "API не подключён"}</b></div><div class="kv"><span>Локальное хранилище</span><b>${secure ? "SecureStorage · Keychain/Keystore" : "Пароль · PBKDF2"}</b></div><div class="kv"><span>Шифрование</span><b>AES-256-GCM</b></div>${state.localDemo ? `<div class="notice warn mt-12">${icon("info")}<div>Синтетический аккаунт и парольный vault; микрофон, импорт и передача аудио отключены. API доступен только на loopback; Telegram и Cloudflare не подключены.</div></div>` : ""}${state.cloudRevocationPending ? `<div class="notice bad mt-12">${icon("alert")}<div>Серверный отзыв облачных разрешений ещё не подтверждён. Передача аудио заблокирована, пока отзыв не будет подтверждён.</div></div>` : ""}${connected ? `<div class="notice mt-12">${icon("lock")}<div>Обычный вход в серверный аккаунт выполняется автоматически через Telegram. Он не передаёт и не восстанавливает локальный ключ${secure ? "" : "; пароль разблокирует только этот локальный vault"}.</div></div>` : `<div class="notice warn mt-12">${icon("info")}<div>Серверная сессия недоступна. Можно продолжать локальную запись и экспорт; серверный вход не добавляет пароль.</div></div>`}</div>
+      ${connected ? `<div class="panel"><h3>Облачные разрешения</h3><div class="stack mt-12">
+        <label class="check"><input type="checkbox" data-cloud-consent="cloud_backup" ${backupEnabled ? "checked" : ""}><span><b>Зашифрованная копия</b><small>Разрешить хранить выбранные WAV, расшифровки, тексты заданий/вопросов и показатели качества. Они шифруются в браузере ключом локального vault. Для владения сервер также хранит Telegram ID, случайные ID объектов, размеры, SHA-256 и даты; ключ не передаётся.</small></span></label>
+        <label class="check"><input type="checkbox" data-cloud-consent="cloud_stt" ${sttEnabled ? "checked" : ""}><span><b>Облачная расшифровка</b><small>Отдельно разрешить передачу WAV размером до 10 МБ в Cloudflare Workers AI по нажатию. WAV передаётся модели открытым; результат вернётся неподтверждённым. Это не включает копирование в хранилище.</small></span></label>
+      </div>
+      <div class="notice warn mt-12">${icon("shield")}<div>Зашифрованная копия использует ключ этого локального хранилища. Автоматического переноса/восстановления ключа на другом устройстве нет. Отзыв блокирует новые запросы, но уже начатый запрос может завершиться; ранее загруженные объекты нужно удалить отдельно.</div></div>
+      <div class="kv mt-12"><span>Зашифрованных файлов</span><b>${state.cloudAudio.length} · ${fmtBytes(cloudAudioBytes)}</b></div>${quota ? `<div class="kv"><span>Лимит аккаунта</span><b>${fmtBytes(quota.bytes)} / ${fmtBytes(quota.max_bytes)} · ${quota.objects} / ${quota.max_objects}</b></div>` : ""}
+      ${state.cloudError ? `<div class="notice bad mt-12">${icon("alert")}<div>Сервер временно недоступен. Данные на устройстве не затронуты.</div></div>` : ""}
+      <button class="btn primary block mt-16" data-action="sync-cloud" ${backupEnabled && cloudAudioActionsAllowed() ? "" : "disabled"}>${icon("archive")} Синхронизировать принятые записи</button>
+      <button class="btn ghost block mt-8" data-action="export-cloud-manifest">${icon("download")} Скачать безопасный манифест</button>
+      <button class="btn danger block mt-8" data-action="delete-cloud" ${state.cloudAudio.length || state.cloudProfilePresent ? "" : "disabled"}>${icon("trash")} Удалить облачные копии</button>
+      <p class="tiny muted mt-12">Манифест содержит только случайные ID, размеры, хеши и даты. Аудио и расшифровки в него не включаются.</p>
+      </div>` : ""}
+      <div class="panel"><h3>Действия</h3><button class="btn primary block mt-8" data-action="open-export" ${processingAllowed() && !state.localDemo ? "" : "disabled"}>${icon("archive")} Скачать ZIP</button><button class="btn ghost block mt-8" data-action="import-package" ${processingAllowed() && !state.localDemo ? "" : "disabled"}>${icon("download")} Импорт ZIP из веб-версии</button>${tg?.isVersionAtLeast?.("8.0") ? `<button class="btn ghost block mt-8" data-action="add-home">${icon("home")} Добавить на главный экран</button>` : ""}<button class="btn ghost block mt-8" data-action="open-browser">${icon("info")} Открыть браузерную версию</button><button class="btn danger block mt-8" data-action="delete-data">${icon("trash")} Удалить локальные данные</button></div>
+      <div class="panel"><h3>Границы</h3><p class="tiny muted mt-8"><a href="./PRIVACY.md" target="_blank" rel="noopener">Политика приватности</a>. Серверный API доступен только на настроенном origin; сейчас это локальный кандидат, не production. Облачные функции выключены без отдельного разрешения и конфигурации. Персональный TTS и клонирование не включены. ZIP не подписан.</p><div class="notice mt-12">${icon("lock")}<div>${secure ? "Ключ хранится в защищённом хранилище Telegram на этом устройстве." : "Ключ выводится из пароля и существует только в памяти вкладки."}</div></div></div>`;
   }
 
   /* --------------------------------- sheets -------------------------------- */
@@ -790,10 +1277,14 @@
     const take = state.takes.find((t) => t.id === state.sheet.takeId);
     if (!take) return "";
     const needsTranscript = take.mode === "talk" || take.mode === "interview";
+    const cloudStt = !!state.cloudAccount &&
+      cloudConsentEnabled("cloud_stt") &&
+      cloudAudioActionsAllowed();
     return sheetWrap("Запись готова", `${fmtClock(take.duration)} · ${esc(take.sampleRate)} Гц · PCM 16-bit`, `
       <div class="player" data-player="${esc(take.id)}"></div>
       <div class="quality ${qualityClass(take)} mt-12"><b>${esc(take.quality?.title || "Качество не оценено")}</b><span>${esc(take.quality?.message || "Запись сохранена локально.")}</span></div>
-      ${needsTranscript ? `<div class="field"><label for="review-transcript">Расшифровка вручную (необязательно)</label><textarea class="input" id="review-transcript" rows="4" placeholder="Автоматического STT нет. Без подтверждённого текста запись останется черновиком.">${esc(take.transcript || "")}</textarea><label class="check mt-8"><input type="checkbox" id="review-confirm" ${take.transcriptConfirmed ? "checked" : ""}><span><b>Текст подтверждён</b><small>Проверьте каждое слово вручную.</small></span></label></div>` : `<div class="notice mt-12">${icon("info")}<div>Текст задания известен. Запись можно принять.</div></div>`}
+      ${needsTranscript ? `<div class="field"><label for="review-transcript">Расшифровка вручную (необязательно)</label><textarea class="input" id="review-transcript" rows="4" placeholder="Проверьте текст вручную. Без подтверждения запись останется черновиком.">${esc(take.transcript || "")}</textarea><label class="check mt-8"><input type="checkbox" id="review-confirm" ${take.transcriptConfirmed ? "checked" : ""}><span><b>Текст подтверждён</b><small>Проверьте каждое слово вручную.</small></span></label></div>` : `<div class="notice mt-12">${icon("info")}<div>Текст задания известен. Запись можно принять.</div></div>`}
+      ${cloudStt ? `<button class="btn ghost block mt-12" data-action="cloud-stt" data-id="${esc(take.id)}">Облачная расшифровка · передать WAV</button>` : ""}
       <div class="sheet-actions"><button class="btn primary" id="review-save" data-action="save-review">${icon("check")} ${!needsTranscript ? "Сохранить" : (take.transcriptConfirmed && String(take.transcript || "").trim() ? "Сохранить и принять" : "Сохранить черновик")}</button><button class="btn ghost" data-action="rerecord">${icon("mic")} Перезаписать</button></div>
       <button class="btn ghost block mt-8" data-action="delete-review">${icon("trash")} Удалить</button>`);
   }
@@ -867,6 +1358,10 @@
   }
 
   async function startRecording() {
+    if (state.localDemo) {
+      notify("Запись с микрофона выключена в синтетическом smoke test", "warn");
+      return;
+    }
     if (state.recording || state.starting || state.saving) return;
     if (state.frozenRecorder) {
       notify("Сохраняю запись, которая была прервана сворачиванием", "warn");
@@ -1162,6 +1657,10 @@
 
   async function importPackage(file) {
     if (!file) return;
+    if (state.localDemo) {
+      notify("Импорт аудио отключён в синтетическом smoke test", "warn");
+      return;
+    }
     if (!state.profile) { notify("Сначала создайте профиль", "warn"); return; }
     if (!processingAllowed()) { notify("Согласие отозвано: импорт заблокирован", "warn"); return; }
     if (file.size > 100 * 1024 * 1024) { notify("ZIP больше 100 МБ; разделите записи", "err"); return; }
@@ -1345,18 +1844,49 @@
 
   async function revokeConsent() {
     if (state.saving || state.starting) { notify("Дождитесь завершения сохранения", "warn"); return; }
-    if (!await showConfirm("Отозвать все разрешения? Активная запись будет остановлена и не сохранится, записи останутся в библиотеке.")) return;
+    if (!await showConfirm(
+      "Отозвать разрешения локального профиля и отдельно выданные cloud backup/STT? " +
+      "Активная запись будет остановлена и не сохранится. Облачные копии не удаляются, а уже " +
+      "начатый серверный запрос может завершиться.",
+    )) return;
     if (state.recording) await stopRecording({ auto: true, discard: true });
     const profile = state.profile;
     profile.consent = { record_store: false, process_audio: false, clone_voice: false, train_models: false, local_use: false, publish: false, commercial: false, adult_confirmed: true, granted_by: profile.name, relationship: "self" };
     profile.revokedAt = new Date().toISOString();
     profile.updatedAt = new Date().toISOString();
     await state.store.put("profiles", profile);
+    state.cloudRevocationPending = true;
+    await state.store.metaSet("cloudRevocationPending", true);
+    consentChannel?.postMessage({
+      type: "local-consent-revoked",
+      userId: String(state.userId),
+      revokedAt: profile.revokedAt,
+    });
+    let cloudRevocationFailed = !state.cloudAccount || !CLOUD;
+    if (!cloudRevocationFailed) {
+      for (const purpose of ["cloud_backup", "cloud_stt"]) {
+        try {
+          await CLOUD.setConsent(purpose, false);
+        } catch {
+          cloudRevocationFailed = true;
+        }
+      }
+      if (!cloudRevocationFailed) {
+        state.cloudRevocationPending = false;
+        await state.store.metaSet("cloudRevocationPending", false);
+      }
+      await refreshCloudState();
+    }
     state.store.clearAudioCache?.();
     clearPlayers();
     state.sheet = null;
     render();
-    notify("Согласие отозвано", "warn");
+    notify(
+      cloudRevocationFailed
+        ? "Локальные разрешения отозваны; облачный отзыв не подтверждён. Повторите его в Профиле при подключении."
+        : "Локальные и облачные разрешения отозваны. Облачные копии не удалены.",
+      "warn",
+    );
   }
 
   async function deleteLocalData() {
@@ -1382,6 +1912,10 @@
   }
 
   async function runExport() {
+    if (state.localDemo) {
+      notify("Экспорт аудио отключён в синтетическом smoke test", "warn");
+      return;
+    }
     if (!processingAllowed()) { notify("Согласие отозвано: экспорт заблокирован", "warn"); return; }
     const selected = state.exportDrafts ? state.takes.filter((t) => t.status !== "rejected") : acceptedTakes();
     if (!selected.length) { notify("Нет записей для экспорта", "warn"); return; }
@@ -1440,6 +1974,10 @@
       case "open-browser": openExternal(WEB_URL); break;
       case "start-record": await startRecording(); break;
       case "stop-record": await stopRecording(); break;
+      case "sync-cloud": await syncCloudBackup(); break;
+      case "export-cloud-manifest": await downloadCloudManifest(); break;
+      case "delete-cloud": await deleteCloudBackup(); break;
+      case "cloud-stt": await cloudSttTake(target.dataset.id); break;
       case "set-mode": {
         if (state.recording || state.starting || state.saving) { notify("Остановите запись", "warn"); break; }
         state.cursors[state.mode] = state.cursor;
@@ -1540,6 +2078,8 @@
       const file = event.target.files?.[0];
       event.target.value = "";
       if (file) await importPackage(file);
+    } else if (event.target.matches?.("[data-cloud-consent]")) {
+      await changeCloudConsent(event.target);
     } else if (event.target.id === "library-status") {
       state.libraryStatus = event.target.value;
       render();
@@ -1552,17 +2092,54 @@
 
   /* --------------------------------- boot ---------------------------------- */
 
+  function renderLocalDemoError() {
+    paintGate(`<div class="gate">
+      ${gateBrand()}
+      <span class="eyebrow">Локальный кандидат</span>
+      <h1>Синтетический сервер недоступен.</h1>
+      <p>Запустите локальный API из инструкции. Реальные записи и Telegram-аккаунты для этого режима не используются.</p>
+      <a class="btn ghost block mt-16" href="./index.html">Открыть локальную веб-версию</a>
+    </div>`);
+  }
+
   async function boot() {
     if (window.top !== window.self && !tg?.initData) {
       document.body.innerHTML = '<div class="fallback">LUNA Voice не открывается во фрейме. Откройте Mini App через Telegram.</div>';
       return;
     }
-    if (!tg || !tg.initData) { renderBrowserFallback(); return; }
-    initTelegramChrome();
-    const auth = AUTH?.verifyInitData?.(tg.initData, { botId: BOT_ID, maxAgeSeconds: 86400 });
-    if (!auth?.ok) { renderAuthError(auth?.reason || "invalid_init_data"); return; }
-    state.user = auth.user;
-    state.userId = Number(auth.user.id);
+    const localDemoRequested =
+      !tg?.initData &&
+      window.location.hostname === "127.0.0.1" &&
+      new URLSearchParams(window.location.search).get("local") === "1";
+    let initData = tg?.initData || "";
+    let verifiedUser = null;
+    if (localDemoRequested) {
+      try {
+        const localIdentity = await CLOUD.getLocalIdentity();
+        initData = localIdentity.init_data;
+        verifiedUser = localIdentity.user;
+        state.localDemo = true;
+      } catch {
+        renderLocalDemoError();
+        return;
+      }
+    } else {
+      if (!tg || !tg.initData) { renderBrowserFallback(); return; }
+      initTelegramChrome();
+      const auth = AUTH?.verifyInitData?.(initData, { botId: BOT_ID, maxAgeSeconds: 86400 });
+      if (!auth?.ok) { renderAuthError(auth?.reason || "invalid_init_data"); return; }
+      verifiedUser = auth.user;
+    }
+
+    state.user = verifiedUser;
+    state.userId = Number(verifiedUser.id);
+    state.cloudStatus = "checking";
+    const serverLogin = await CLOUD.signIn(initData, verifiedUser.id);
+    state.cloudAccount =
+      serverLogin.account?.userId === String(verifiedUser.id) ? serverLogin.account : null;
+    state.cloudStatus = state.cloudAccount ? serverLogin.status : serverLogin.status === "offline"
+      ? "offline"
+      : "signed_out";
     try {
       state.db = await STORE.openDb(`luna-voice-tg-${state.userId}`);
       await resolveKey();
