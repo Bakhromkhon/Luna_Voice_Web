@@ -96,7 +96,7 @@
 
 | Проверка | Команда/среда | Результат |
 |---|---|---|
-| Web unit/integration | `node --test tests/*.test.js tests/*.test.mjs` | **43 passed** |
+| Web unit/integration | `node --test tests/*.test.js tests/*.test.mjs` | **45 passed** |
 | Storage races/faults | `tests/r04-local-api.test.mjs` | lease, idempotency, D1/R2 failure, interrupted purge, consent race, deep sweep |
 | Vault crypto | `tests/r04-vault.test.mjs` | wrap/unwrap, wrong device key, recovery code, kit, legacy config |
 | Passwordless UI | Chromium + local API | new vault without password, reload auto-unlock, recovery sheet, logout, background lock/unlock |
@@ -133,6 +133,9 @@
 | P2: cloud STT оставляет accepted status | исправлено: accepted → draft, требуется подтверждение |
 | P2: invalid limit env silently falls back | исправлено: parseLimits fail-closed |
 | P2: upload body читается под lease | исправлено: body читается до lease; lease 300 s + fencing token |
+| P2: bulk erase не включал journaled object keys | исправлено: purge snapshot включает pending/failed operation keys; тест |
+| P2: profile body читается под lease | исправлено: profile body читается/валидируется до lease |
+| P2: данные без `cloud_accounts` row нельзя стереть в pilot | исправлено: erasure path создаёт минимальную запись только при наличии cloud audio/profile; тест |
 
 **Статус prior P1:** storage consistency закрыт для локального candidate (lease/journal/generation/
 snapshot/finalizer + fault-injection tests); production D1/R2 concurrency остаётся gate. Cost/abuse

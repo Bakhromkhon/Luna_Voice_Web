@@ -44,7 +44,7 @@
 
 ## Важно
 
-- Web-набор R04.3: **43 Node test cases passed** (`node --test tests/*.test.js tests/*.test.mjs`),
+- Web-набор R04.3: **45 Node test cases passed** (`node --test tests/*.test.js tests/*.test.mjs`),
   включая storage races/fault injection, budget guard, vault crypto и stale-tab защиту.
 - Playwright **эмулирует** iPhone/Pixel: viewport, user agent, touch. Это не физический телефон и не проверка микрофона/динамика реального устройства.
 - Telegram-тесты используют mock `Telegram.WebApp` и mock SecureStorage; они проверяют логику приложения, но не подпись реального initData и не Keychain/Keystore. Ed25519 verifier отдельно проверен на официальном sample Telegram. Device CryptoKey проверен в Chromium, не в реальном Telegram WebView.

@@ -226,6 +226,23 @@ export async function ensureAccount(env, userId, nowSeconds, limits = parseLimit
     return;
   }
 
+  if (allowExcluded) {
+    const hasData = await env.DB.prepare(
+      "SELECT 1 AS present FROM cloud_audio WHERE telegram_user_id = ? LIMIT 1",
+    ).bind(id).first() || await env.DB.prepare(
+      "SELECT 1 AS present FROM cloud_profiles WHERE telegram_user_id = ? LIMIT 1",
+    ).bind(id).first();
+    if (hasData) {
+      await env.DB.prepare(
+        "INSERT OR IGNORE INTO cloud_accounts " +
+          "(telegram_user_id, created_at, last_seen_at, status, object_prefix) " +
+          "VALUES (?, ?, ?, 'active', ?)",
+      ).bind(id, nowSeconds, nowSeconds, prefix).run();
+      await ensureState(env.DB, id, nowSeconds);
+      return;
+    }
+  }
+
   if (accessMode(env) === "pilot" && !pilotAllowlist(env).has(id)) {
     throw new GuardError("pilot_not_allowed", 403);
   }

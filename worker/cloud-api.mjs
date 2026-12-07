@@ -652,12 +652,18 @@ async function handleProfile(request, env, context, helpers, now, limits) {
     return errorResponse(415, "unsupported_media_type");
   }
 
+  let parsed;
+  try {
+    parsed = await readBytesBounded(request, MAX_PROFILE_BYTES);
+    const failed = bodyFailure(parsed, errorResponse);
+    if (failed) return failed;
+    if (!validCiphertext(parsed.bytes)) return errorResponse(400, "invalid_ciphertext");
+  } catch {
+    return errorResponse(503, "cloud_unavailable");
+  }
+
   try {
     return await withAccountLock(env, context.userId, now, async (lockToken) => {
-      const parsed = await readBytesBounded(request, MAX_PROFILE_BYTES);
-      const failed = bodyFailure(parsed, errorResponse);
-      if (failed) return failed;
-      if (!validCiphertext(parsed.bytes)) return errorResponse(400, "invalid_ciphertext");
       const previous = await env.DB.prepare(
         "SELECT object_key, byte_size FROM cloud_profiles WHERE telegram_user_id = ?",
       ).bind(context.userId).first();
@@ -1190,6 +1196,20 @@ async function deleteLibrary(env, context, helpers, now, limits) {
             "(purge_id, telegram_user_id, object_key, kind, row_id, state, created_at) " +
             "SELECT ?, telegram_user_id, object_key, 'profile', telegram_user_id, 'pending', ? " +
             "FROM cloud_profiles WHERE telegram_user_id = ?",
+        ).bind(purgeId, now, context.userId),
+        env.DB.prepare(
+          "INSERT OR IGNORE INTO cloud_purge_items " +
+            "(purge_id, telegram_user_id, object_key, kind, row_id, state, created_at) " +
+            "SELECT ?, telegram_user_id, object_key, 'audio', NULL, 'pending', ? " +
+            "FROM cloud_operations WHERE telegram_user_id = ? " +
+            "AND state IN ('pending', 'failed') AND object_key IS NOT NULL",
+        ).bind(purgeId, now, context.userId),
+        env.DB.prepare(
+          "INSERT OR IGNORE INTO cloud_purge_items " +
+            "(purge_id, telegram_user_id, object_key, kind, row_id, state, created_at) " +
+            "SELECT ?, telegram_user_id, old_object_key, 'audio', NULL, 'pending', ? " +
+            "FROM cloud_operations WHERE telegram_user_id = ? " +
+            "AND state IN ('pending', 'failed') AND old_object_key IS NOT NULL",
         ).bind(purgeId, now, context.userId),
         env.DB.prepare(
           "INSERT INTO cloud_operations " +

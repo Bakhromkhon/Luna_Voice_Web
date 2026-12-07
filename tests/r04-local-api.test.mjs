@@ -851,6 +851,34 @@ test("pilot mode denies accounts outside the owner allowlist, including pre-exis
   assert.equal(revoke.status, 200);
 });
 
+test("a data-bearing account without an account row can still erase in pilot mode", async () => {
+  const legacy = await login(2);
+  const database = new DatabaseSync(join(dataDir, "local.sqlite"));
+  database.prepare(
+    "INSERT INTO cloud_audio (id, telegram_user_id, object_key, byte_size, sha256, created_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?)",
+  ).run(
+    crypto.randomUUID(),
+    legacy.session.user_id,
+    crypto.randomUUID(),
+    33,
+    "0".repeat(64),
+    1,
+  );
+  database.close();
+  await restart({ cloudAccessMode: "pilot", pilotAllowlist: "42424241" });
+  const fresh = await login(2);
+  const deletion = await api(fresh, "/api/cloud/library", { method: "DELETE", csrf: true });
+  assert.equal(deletion.status, 200);
+  const check = new DatabaseSync(join(dataDir, "local.sqlite"), { readOnly: true });
+  assert.equal(
+    check.prepare("SELECT COUNT(*) AS count FROM cloud_audio WHERE telegram_user_id = ?")
+      .get(fresh.session.user_id).count,
+    0,
+  );
+  check.close();
+});
+
 test("new-account limits stop signup growth even when the rate limiter is open", async () => {
   await restart({ cloudLimits: { CLOUD_DAILY_NEW_ACCOUNTS: "1" } });
   const first = await login(1);
@@ -1011,6 +1039,30 @@ test("a purge snapshot failure leaves the account idle and a retry deletes every
   const retry = await api(owner, "/api/cloud/library", { method: "DELETE", csrf: true });
   assert.equal(retry.status, 200);
   assert.equal((await (await api(owner, "/api/cloud/audio")).json()).audio.length, 0);
+  assert.deepEqual(await readdir(join(dataDir, "objects")), []);
+});
+
+test("bulk deletion sweeps journaled orphan objects, not only live profile/audio keys", async () => {
+  const owner = await login();
+  assert.equal((await grantConsent(owner, "cloud_backup", BACKUP_VERSION)).status, 200);
+  const { envelope } = await encryptPayload(makeWav());
+  assert.equal((await uploadAudio(owner, envelope, "journal-sweep-0001")).status, 201);
+
+  const prefix = await accountPrefix(owner.session.user_id);
+  const orphanKey = `acct/${prefix}/${crypto.randomUUID()}`;
+  const orphanPath = join(dataDir, "objects", orphanKey);
+  await mkdir(join(dataDir, "objects", "acct", prefix), { recursive: true });
+  await writeFile(orphanPath, crypto.getRandomValues(new Uint8Array(64)));
+  const database = new DatabaseSync(join(dataDir, "local.sqlite"));
+  database.prepare(
+    "INSERT INTO cloud_operations " +
+      "(id, telegram_user_id, kind, state, object_key, created_at, updated_at) " +
+      "VALUES (?, ?, 'upload', 'failed', ?, ?, ?)",
+  ).run(crypto.randomUUID(), owner.session.user_id, orphanKey, 1, 1);
+  database.close();
+
+  const deletion = await api(owner, "/api/cloud/library", { method: "DELETE", csrf: true });
+  assert.equal(deletion.status, 200);
   assert.deepEqual(await readdir(join(dataDir, "objects")), []);
 });
 

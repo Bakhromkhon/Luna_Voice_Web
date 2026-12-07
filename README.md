@@ -104,7 +104,7 @@ README.txt
 
 ## Тестирование и ограничения
 
-См. [TESTING.md](TESTING.md). Проверено на Chromium с эмуляцией iPhone 13 / Pixel 7 и на desktop Chromium с синтетическим медиапотоком: passwordless-хранилище на device CryptoKey, recovery-код, reload без пароля, background lock, шифрование at rest, ленивая расшифровка аудио, запись, отзыв согласия, ZIP и импорт в локальную Studio. R04.3 дополнительно проверен 43 Node tests, fault injection для lease/journal/reconcile и локальным Workerd + D1/R2 smoke. Telegram Mini App проверен с mock SecureStorage и синтетическим микрофоном; реальный Telegram Desktop/iPhone/Android требует отдельной приёмки. Ed25519 verifier проверен на синтетическом подписанном fixture без персональных данных. Это **не** замена тесту на реальном iPhone/Android; владелец должен пройти сценарий на своих устройствах.
+См. [TESTING.md](TESTING.md). Проверено на Chromium с эмуляцией iPhone 13 / Pixel 7 и на desktop Chromium с синтетическим медиапотоком: passwordless-хранилище на device CryptoKey, recovery-код, reload без пароля, background lock, шифрование at rest, ленивая расшифровка аудио, запись, отзыв согласия, ZIP и импорт в локальную Studio. R04.3 дополнительно проверен 45 Node tests, fault injection для lease/journal/reconcile и локальным Workerd + D1/R2 smoke. Telegram Mini App проверен с mock SecureStorage и синтетическим микрофоном; реальный Telegram Desktop/iPhone/Android требует отдельной приёмки. Ed25519 verifier проверен на синтетическом подписанном fixture без персональных данных. Это **не** замена тесту на реальном iPhone/Android; владелец должен пройти сценарий на своих устройствах.
 
 ## Скриншоты
 
